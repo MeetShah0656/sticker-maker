@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Yash Marble Sticker Maker</title>
   <link rel="icon" type="image/png" href="assets/yash-logo.png" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=4" />
 </head>
 <body>
   <a class="skip-link" href="#form-panel">Skip to sticker form</a>
@@ -350,8 +350,9 @@
     </div>
   </dialog>
 
-  <script src="logo.js"></script>
-  <script src="sheets.js"></script>
-  <script src="app.js"></script>
+  <!-- Bump ?v= on every release so browsers fetch new files instead of a cached mix of old and new -->
+  <script src="logo.js?v=4"></script>
+  <script src="sheets.js?v=4"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
