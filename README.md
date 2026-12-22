@@ -6,10 +6,12 @@ A browser app for designing rounded-rectangle product stickers and packing them 
 
 ## Features
 
-- **Form with lockable fields**: Name, Brand logo, MRP, Code, Size, Surface and Color. Untick a field to lock it and leave it off the sticker.
+- **Form with lockable fields**: Shop logo (top left), Brand logo (top right), Name, MRP, Price breakdown, Code, Size, Surface and Color. Untick a field to lock it and leave it off the sticker.
+- **Clear text hierarchy**: every field stays on one line and its font shrinks automatically to fit.
+- **Price breakdown**: add or remove any number of values. They appear faded under the MRP as `1,000 + 250`.
 - **Live A4 preview**: tries upright, rotated and mixed layouts and picks the one that fits the most stickers. Shows stickers per page, sheet usage and wastage.
 - **Colours from the logo**: extracts the main colours of the uploaded logo and suggests sticker colour themes, with a text contrast check.
-- **Output**: print or save as PDF at exact A4 size, or download SVG or a 300 dpi PNG.
+- **Output**: print or save as PDF at exact A4 size, download SVG or a 300 dpi PNG, or download a single sticker as a PDF at its exact size.
 
 ## Run locally
 

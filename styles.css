@@ -98,6 +98,28 @@ button.ghost:hover { background: #f6f7f9; }
 }
 button.link { background: none; border: none; color: var(--muted); padding: 0; cursor: pointer; font-size: 12.5px; text-decoration: underline; }
 
+/* ---------- Price breakdown ---------- */
+.bd-list { display: flex; flex-direction: column; gap: 6px; }
+.bd-item { display: flex; gap: 6px; align-items: center; }
+.bd-item .plus { color: var(--muted); font-weight: 700; width: 12px; text-align: center; flex: none; }
+.bd-item input { flex: 1; }
+.bd-item .rm {
+  flex: none; width: 30px; height: 34px; border: 1px solid var(--line); background: #fff; border-radius: 8px;
+  cursor: pointer; color: var(--muted); font-size: 16px; line-height: 1;
+}
+.bd-item .rm:hover { color: #b42318; border-color: #f5c2c0; }
+.bd-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.small-btn {
+  border: 1px dashed #b9bdf5; background: var(--brand-soft); color: var(--brand); border-radius: 8px;
+  padding: 5px 12px; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.bd-sum { font-size: 12px; color: var(--muted); }
+.bd-sum.ok { color: #137a3c; }
+.bd-sum.off { color: #8a6200; }
+.bd-sum button { margin-left: 6px; }
+.closeup-head { display: flex; align-items: center; justify-content: space-between; }
+button.ghost.small { padding: 5px 12px; font-size: 13px; margin-top: 8px; }
+
 /* ---------- Colours ---------- */
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-bottom: 8px; }
 .seg button { border: none; background: #fff; padding: 5px 10px; font-size: 12.5px; cursor: pointer; }

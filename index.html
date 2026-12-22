@@ -30,6 +30,22 @@
           <p class="hint">Tick a field to unlock it and print it on the sticker.</p>
         </div>
 
+        <div class="field" data-field="shop">
+          <input type="checkbox" class="enable" id="en-shop" aria-label="Enable Shop logo" />
+          <div class="field-body">
+            <label for="f-shop">Shop logo <span class="muted">· top left on every sticker</span></label>
+            <div class="logo-input">
+              <div class="logo-thumb" id="shop-thumb"><span>No logo</span></div>
+              <div class="logo-btns">
+                <label class="file-btn" for="f-shop">Upload logo</label>
+                <input type="file" id="f-shop" accept="image/*" hidden />
+                <button type="button" class="link" id="shop-remove">Remove</button>
+              </div>
+            </div>
+          </div>
+          <span class="lock" aria-hidden="true"></span>
+        </div>
+
         <div class="field" data-field="name">
           <input type="checkbox" class="enable" id="en-name" aria-label="Enable Name" />
           <div class="field-body">
@@ -42,13 +58,13 @@
         <div class="field" data-field="brand">
           <input type="checkbox" class="enable" id="en-brand" aria-label="Enable Brand logo" />
           <div class="field-body">
-            <label for="f-brand">Brand (logo image)</label>
+            <label for="f-brand">Brand logo <span class="muted">· top right</span></label>
             <div class="logo-input">
-              <div class="logo-thumb" id="logo-thumb"><span>No logo</span></div>
+              <div class="logo-thumb" id="brand-thumb"><span>No logo</span></div>
               <div class="logo-btns">
                 <label class="file-btn" for="f-brand">Upload logo</label>
                 <input type="file" id="f-brand" accept="image/*" hidden />
-                <button type="button" class="link" id="logo-remove">Remove</button>
+                <button type="button" class="link" id="brand-remove">Remove</button>
               </div>
             </div>
           </div>
@@ -79,6 +95,19 @@
               </span>
             </div>
             <label class="inline-check"><input type="checkbox" id="f-tax" /> Show “Incl. of all taxes”</label>
+          </div>
+          <span class="lock" aria-hidden="true"></span>
+        </div>
+
+        <div class="field" data-field="breakdown">
+          <input type="checkbox" class="enable" id="en-breakdown" aria-label="Enable price breakdown" />
+          <div class="field-body">
+            <label>Price breakdown <span class="muted">· shown faded under the MRP</span></label>
+            <div id="bd-list" class="bd-list"></div>
+            <div class="bd-foot">
+              <button type="button" id="bd-add" class="small-btn">+ Add value</button>
+              <span id="bd-sum" class="bd-sum"></span>
+            </div>
           </div>
           <span class="lock" aria-hidden="true"></span>
         </div>
@@ -144,6 +173,13 @@
           <p class="hint" id="palette-hint">Upload a brand logo to get colour suggestions taken from it.</p>
         </div>
 
+        <div id="palette-source-wrap" class="hidden">
+          <div class="mini-label">Take colours from</div>
+          <div class="seg" id="palette-source" role="radiogroup">
+            <button type="button" data-src="shop">Shop logo</button>
+            <button type="button" data-src="brand">Brand logo</button>
+          </div>
+        </div>
         <div id="logo-colors-wrap" class="hidden">
           <div class="mini-label">Colours found in the logo <span class="muted">— click one to apply to</span></div>
           <div class="seg" id="apply-target" role="radiogroup">
@@ -205,7 +241,10 @@
     <section class="preview">
       <div class="stats" id="stats"></div>
       <div class="closeup">
-        <div class="mini-label">Single sticker</div>
+        <div class="closeup-head">
+          <div class="mini-label">Single sticker</div>
+          <button type="button" id="btn-single-pdf" class="ghost small">Download PDF</button>
+        </div>
         <div id="single"></div>
       </div>
       <div id="pages" class="pages"></div>

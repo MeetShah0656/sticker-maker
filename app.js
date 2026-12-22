@@ -4,20 +4,24 @@
   'use strict';
 
   const FONT = "'Segoe UI', 'Helvetica Neue', Arial, sans-serif";
+  const CAP = 0.7;            // cap height as a fraction of font size (for optical vertical centring)
   const A4 = { w: 210, h: 297 };
   const STORE_KEY = 'sticker-maker-v1';
   const MAX_PAGES = 50;
+  const LOGO_KEYS = ['shop', 'brand'];
   const DETAIL_FIELDS = [['code', 'Code'], ['size', 'Size'], ['surface', 'Surface'], ['color', 'Color']];
 
   const DEFAULTS = {
     fields: {
-      name:    { on: true,  value: 'Statuario Marble' },
-      brand:   { on: true,  value: null, aspect: 1 },
-      mrp:     { on: true,  value: '1250' },
-      code:    { on: true,  value: 'SM-6012' },
-      size:    { on: true,  value: '600 x 1200 mm' },
-      surface: { on: true,  value: 'High Gloss' },
-      color:   { on: false, value: 'White' },
+      shop:      { on: true,  value: null, aspect: 1, palette: [] },
+      name:      { on: true,  value: 'Statuario Marble' },
+      brand:     { on: true,  value: null, aspect: 1, palette: [] },
+      mrp:       { on: true,  value: '1250' },
+      breakdown: { on: true,  values: ['1000', '250'] },
+      code:      { on: true,  value: 'SM-6012' },
+      size:      { on: true,  value: '600 x 1200 mm' },
+      surface:   { on: true,  value: 'High Gloss' },
+      color:     { on: false, value: 'White' },
     },
     currency: '₹',
     mrpUnit: '',
@@ -29,8 +33,7 @@
     cutLines: false,
     allowRotate: true,
     theme: { bg: '#ffffff', text: '#1d1d1f', accent: '#4f46e5' },
-    palette: [],
-    themeId: null,
+    paletteSource: 'shop',
   };
 
   // ---------------------------------------------------------------- utils
@@ -46,8 +49,16 @@
     try {
       const saved = JSON.parse(localStorage.getItem(STORE_KEY));
       if (!saved) return clone(DEFAULTS);
+      // v1 → v2: the single uploaded logo was the shop's logo
+      if (saved.fields && !saved.fields.shop) {
+        const old = saved.fields.brand || {};
+        saved.fields.shop = { on: true, value: old.value || null, aspect: old.aspect || 1, palette: saved.palette || [] };
+        saved.fields.brand = clone(DEFAULTS.fields.brand);
+        delete saved.palette;
+      }
       const s = Object.assign(clone(DEFAULTS), saved);
-      s.fields = Object.assign(clone(DEFAULTS.fields), saved.fields || {});
+      s.fields = clone(DEFAULTS.fields);
+      for (const k of Object.keys(s.fields)) Object.assign(s.fields[k], (saved.fields || {})[k] || {});
       s.sticker = Object.assign(clone(DEFAULTS.sticker), saved.sticker || {});
       s.theme = Object.assign(clone(DEFAULTS.theme), saved.theme || {});
       return s;
@@ -55,8 +66,8 @@
   }
   function save() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
-    catch { // logo too big for storage: keep everything else
-      try { const s = clone(state); s.fields.brand.value = null; localStorage.setItem(STORE_KEY, JSON.stringify(s)); } catch {}
+    catch { // logos too big for storage: keep everything else
+      try { const s = clone(state); LOGO_KEYS.forEach((k) => { s.fields[k].value = null; }); localStorage.setItem(STORE_KEY, JSON.stringify(s)); } catch {}
     }
   }
 
@@ -69,7 +80,6 @@
   const lum = (hex) => { const c = hexToRgb(hex).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
   const contrast = (a, b) => { const L1 = lum(a), L2 = lum(b); return (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05); };
   const bestText = (bg) => (contrast(bg, '#ffffff') >= contrast(bg, '#141414') ? '#ffffff' : '#141414');
-  const saturation = (hex) => { const [r, g, b] = hexToRgb(hex); const mx = Math.max(r, g, b), mn = Math.min(r, g, b); return mx === 0 ? 0 : (mx - mn) / mx; };
   const isNeutral = (hex) => { const [r, g, b] = hexToRgb(hex); return Math.max(r, g, b) - Math.min(r, g, b) < 28; };
   /** Push `c` toward black or white until it reaches `target` contrast against `bg`. */
   function towardContrast(c, bg, target) {
@@ -91,7 +101,6 @@
     for (let i = 0; i < data.length; i += 4) if (data[i + 3] >= 128) px.push([data[i], data[i + 1], data[i + 2]]);
     if (!px.length) return [];
 
-    // deterministic k-means++ seeding
     let seed = 12345; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
     const d2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
     const K = Math.min(8, px.length);
@@ -104,7 +113,7 @@
       while ((r -= dist[i]) > 0 && i < px.length - 1) i++;
       cents.push(px[i].slice());
     }
-    let assign = new Array(px.length).fill(0);
+    const assign = new Array(px.length).fill(0);
     for (let it = 0; it < 12; it++) {
       const acc = cents.map(() => [0, 0, 0, 0]);
       px.forEach((p, i) => {
@@ -115,9 +124,8 @@
       acc.forEach((a, j) => { if (a[3]) cents[j] = [a[0] / a[3], a[1] / a[3], a[2] / a[3]]; });
     }
     const counts = cents.map(() => 0); assign.forEach((j) => counts[j]++);
-    let cl = cents.map((c, j) => ({ hex: rgbToHex(c), rgb: c, n: counts[j] })).filter((c) => c.n / px.length >= 0.01);
+    const cl = cents.map((c, j) => ({ hex: rgbToHex(c), rgb: c, n: counts[j] })).filter((c) => c.n / px.length >= 0.01);
     cl.sort((a, b) => b.n - a.n);
-    // merge near-duplicates
     const out = [];
     for (const c of cl) {
       const twin = out.find((o) => d2(o.rgb, c.rgb) < 32 ** 2);
@@ -126,183 +134,211 @@
     return out.map((c) => ({ hex: c.hex, share: c.n / px.length }));
   }
 
-  /** Build sticker themes (bg / text / accent) from the logo colours. */
+  /** Build sticker themes (bg / text / accent) from logo colours. */
   function buildThemes(palette) {
     const hexes = palette.map((p) => p.hex);
-    const chroma = hexes.filter((h) => !isNeutral(h)).sort((a, b) => saturation(b) - saturation(a) || 0);
-    // keep logo's dominance order for chroma, but prefer saturated among top colours
     const ordered = hexes.filter((h) => !isNeutral(h));
-    const main = ordered[0] || chroma[0] || hexes[0] || '#4f46e5';
+    const main = ordered[0] || hexes[0] || '#4f46e5';
     const second = ordered.find((h) => h !== main && contrast(h, main) > 1.6) || null;
     const themes = [];
     const add = (id, name, bg, text, accent) => {
       if (themes.some((t) => t.bg === bg && t.text === text && t.accent === accent)) return;
       themes.push({ id, name, bg, text, accent });
     };
-
     add('clean', 'Clean', '#ffffff', '#1d1d1f', towardContrast(main, '#ffffff', 3));
-    add('soft', 'Soft', mix(main, '#ffffff', 0.88), towardContrast(main, mix(main, '#ffffff', 0.88), 7), towardContrast(main, mix(main, '#ffffff', 0.88), 3));
+    const soft = mix(main, '#ffffff', 0.88);
+    add('soft', 'Soft', soft, towardContrast(main, soft, 7), towardContrast(main, soft, 3));
     {
       const bg = main, text = bestText(bg);
-      let accent = second && contrast(second, bg) >= 2.2 ? second : towardContrast(text === '#ffffff' ? mix(bg, '#000', 0.45) : mix(bg, '#fff', 0.6), bg, 2.2);
+      const accent = second && contrast(second, bg) >= 2.2 ? second : towardContrast(text === '#ffffff' ? mix(bg, '#000', 0.45) : mix(bg, '#fff', 0.6), bg, 2.2);
       add('bold', 'Bold', bg, text, accent);
     }
-    {
-      const bg = mix(main, '#0b0b10', 0.78);
-      add('dark', 'Dark', bg, '#ffffff', towardContrast(main, bg, 3));
-    }
+    { const bg = mix(main, '#0b0b10', 0.78); add('dark', 'Dark', bg, '#ffffff', towardContrast(main, bg, 3)); }
     if (second) {
       add('duo', 'Duo', '#ffffff', towardContrast(main, '#ffffff', 7), towardContrast(second, '#ffffff', 3));
       const bg2 = mix(second, '#ffffff', 0.86);
       add('soft2', 'Soft 2', bg2, towardContrast(main, bg2, 7), towardContrast(second, bg2, 3));
     }
     const third = ordered.find((h) => h !== main && h !== second);
-    if (third) { const bg = third; add('bold2', 'Bold 2', bg, bestText(bg), towardContrast(main, bg, 2.2)); }
+    if (third) add('bold2', 'Bold 2', third, bestText(third), towardContrast(main, third, 2.2));
     add('mono', 'Mono', '#ffffff', '#111111', '#111111');
     return themes.slice(0, 8);
   }
 
-  // ---------------------------------------------------------------- text measuring
+  // ---------------------------------------------------------------- text helpers
   const mctx = document.createElement('canvas').getContext('2d');
   function textW(str, size, weight = 400) { mctx.font = `${weight} 100px ${FONT}`; return (mctx.measureText(str).width * size) / 100; }
+  /** Largest font size (≤ maxFs) at which `str` fits on one line in `maxW`. */
+  const fitFs = (str, maxW, maxFs, weight) => Math.min(maxFs, maxW / Math.max(textW(str, 1, weight), 1e-6));
 
-  function formatMoney(v) {
+  function formatNum(v) {
     const n = num(v, NaN);
     if (!Number.isFinite(n)) return String(v).trim();
     const loc = state.currency === '₹' ? 'en-IN' : 'en-US';
     const whole = Math.abs(n % 1) < 1e-9;
     return n.toLocaleString(loc, { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 });
   }
+  const breakdownValues = () => (state.fields.breakdown.on
+    ? state.fields.breakdown.values.map((v) => num(v, NaN)).filter(Number.isFinite) : []);
 
   // ---------------------------------------------------------------- sticker drawing (local coords 0..w, 0..h)
   function isOn(k) {
     const f = state.fields[k];
     if (!f.on) return false;
-    return k === 'brand' ? !!f.value : String(f.value ?? '').trim() !== '';
+    if (LOGO_KEYS.includes(k)) return !!f.value;
+    if (k === 'breakdown') return breakdownValues().length > 0;
+    return String(f.value ?? '').trim() !== '';
   }
+
+  /*
+   * Layout model: the sticker is a vertical stack of one-line "blocks", each given a
+   * height in abstract units U. Unit weights set the visual hierarchy:
+   *   logos 1.7  >  name 1.3 = MRP 1.3  >  detail rows 0.9  >  breakdown 0.75
+   * U is solved so the stack exactly fills the sticker; every line then shrinks its
+   * font further only if needed to stay on a single line.
+   */
+  const UNITS = { logos: 1.7, name: 1.3, detail: 0.9, mrp: 1.3, bd: 0.75 };
+  const GAP = 0.2;       // gap between blocks, in units
+  const BAND_PAD = 0.4;  // padding inside the MRP band, in units
+  const DIVIDER_GAP = 0.35; // extra space around the header divider, in units
 
   function stickerSVG(uid) {
     const { w, h } = state.sticker;
     const r = clamp(state.sticker.r, 0, Math.min(w, h) / 2);
-    const t = state.theme;
-    const F = state.fields;
-    const pad = Math.min(w, h) * 0.08;
+    const t = state.theme, F = state.fields;
+    const pad = Math.max(Math.min(w, h) * 0.075, r * 0.45);
     const innerW = w - 2 * pad;
-    const hasLogo = isOn('brand'), hasName = isOn('name'), hasMrp = isOn('mrp');
+    const hasShop = isOn('shop'), hasBrand = isOn('brand'), hasName = isOn('name'), hasMrp = isOn('mrp');
+    const bd = breakdownValues();
     const details = DETAIL_FIELDS.filter(([k]) => isOn(k)).map(([k, label]) => [label, String(F[k].value).trim()]);
-    const hasHeader = hasLogo || hasName;
-    const other = hasHeader || details.length;
+    const hasLogos = hasShop || hasBrand;
+    const bandLines = [];
+    if (hasMrp) bandLines.push('mrp');
+    if (bd.length) bandLines.push('bd');
+    const hasBand = bandLines.length > 0;
+
     const o = [];
-    const txt = (x, y, size, content, attrs = '') =>
-      `<text x="${r2(x)}" y="${r2(y)}" font-size="${r2(size)}" font-family="${esc(FONT)}" dominant-baseline="central" ${attrs}>${content}</text>`;
+    const txt = (x, y, fs, content, attrs = '') =>
+      `<text x="${r2(x)}" y="${r2(y)}" font-size="${r2(fs)}" font-family="${esc(FONT)}" ${attrs}>${content}</text>`;
+    const baseline = (top, boxH, fs) => top + boxH / 2 + (fs * CAP) / 2;
 
     o.push(`<clipPath id="clip-${uid}"><rect width="${w}" height="${h}" rx="${r}" ry="${r}"/></clipPath>`);
     o.push(`<rect width="${w}" height="${h}" rx="${r}" ry="${r}" fill="${t.bg}"/>`);
 
-    // --- MRP band along the bottom edge
-    let bandH = 0;
-    if (hasMrp) {
-      bandH = other ? clamp(h * 0.22, 4, h * 0.4) : h;
-      const accentText = bestText(t.accent);
-      o.push(`<g clip-path="url(#clip-${uid})"><rect x="0" y="${r2(h - bandH)}" width="${w}" height="${r2(bandH)}" fill="${t.accent}"/></g>`);
-      const main = `MRP ${state.currency}${state.currency ? ' ' : ''}${formatMoney(F.mrp.value)}${state.mrpUnit ? ' ' + state.mrpUnit : ''}`;
-      const note = state.taxNote ? 'Incl. of all taxes' : '';
-      const bandPad = Math.max(pad, r * 0.6);
-      const avail = w - 2 * bandPad;
-      const k = 0.55; // note size relative to main
-      const unitW = textW(main, 1, 800) + (note ? textW('  ' + note, k, 400) : 0);
-      const fs = Math.min(bandH * (other ? 0.58 : 0.34), avail / unitW);
-      const cy = h - bandH / 2;
-      if (note) {
-        o.push(txt(bandPad, cy, fs, `<tspan font-weight="800">${esc(main)}</tspan>`, `fill="${accentText}"`));
-        o.push(txt(w - bandPad, cy, fs * k, esc(note), `fill="${accentText}" fill-opacity="0.85" text-anchor="end"`));
-      } else {
-        o.push(txt(bandPad, cy, fs, esc(main), `fill="${accentText}" font-weight="800"`));
-      }
-    }
-
-    // --- content area above the band
-    const top = pad;
-    const bottom = hasMrp ? h - bandH - pad * 0.7 : h - pad;
-    const areaH = bottom - top;
-    if (areaH > 1 && other) {
-      const gapY = hasHeader && details.length ? Math.max(areaH * 0.07, 0.8) : 0;
-      const headerH = hasHeader ? (details.length ? areaH * (details.length > 2 ? 0.40 : 0.46) : areaH) : 0;
-      const dTop = top + headerH + gapY;
-      const dH = bottom - dTop;
-
-      // header: logo + name
-      if (hasHeader) {
-        let nameX = pad, nameW = innerW;
-        if (hasLogo) {
-          const aspect = F.brand.aspect || 1;
-          const maxLW = hasName ? innerW * 0.42 : innerW;
-          let lw = Math.min(headerH * aspect, maxLW), lh = lw / aspect;
-          if (lh > headerH) { lh = headerH; lw = lh * aspect; }
-          const ly = top + (headerH - lh) / 2;
-          o.push(`<image href="${F.brand.value}" xlink:href="${F.brand.value}" x="${r2(pad)}" y="${r2(ly)}" width="${r2(lw)}" height="${r2(lh)}" preserveAspectRatio="xMidYMid meet"/>`);
-          nameX = pad + lw + pad * 0.9;
-          nameW = innerW - lw - pad * 0.9;
-        }
-        if (hasName && nameW > 2) {
-          const name = String(F.name.value).trim();
-          let fs = Math.min(headerH * 0.6, nameW / textW(name, 1, 700));
-          let lines = [name];
-          const words = name.split(/\s+/);
-          if (fs < headerH * 0.34 && words.length > 1) {
-            // try the most balanced two-line split
-            let best = null;
-            for (let i = 1; i < words.length; i++) {
-              const a = words.slice(0, i).join(' '), b = words.slice(i).join(' ');
-              const m = Math.max(textW(a, 1, 700), textW(b, 1, 700));
-              if (!best || m < best.m) best = { a, b, m };
-            }
-            const fs2 = Math.min(headerH * 0.4, nameW / best.m);
-            if (fs2 > fs) { fs = fs2; lines = [best.a, best.b]; }
-          }
-          const lh = fs * 1.12;
-          const startY = top + headerH / 2 - (lh * (lines.length - 1)) / 2;
-          lines.forEach((ln, i) =>
-            o.push(txt(nameX, startY + i * lh, fs, esc(ln), `fill="${t.text}" font-weight="700"`)));
-        }
-      }
-
-      // divider
-      if (hasHeader && details.length) {
-        const y = top + headerH + gapY / 2;
-        o.push(`<line x1="${r2(pad)}" x2="${r2(w - pad)}" y1="${r2(y)}" y2="${r2(y)}" stroke="${t.accent}" stroke-width="${r2(Math.max(0.2, Math.min(w, h) * 0.008))}" stroke-linecap="round"/>`);
-      }
-
-      // details rows
-      if (details.length && dH > 0.5) {
-        const cols = details.length >= 3 && w >= h * 1.25 ? 2 : 1;
-        const rows = Math.ceil(details.length / cols);
-        const colGap = pad;
-        const colW = (innerW - (cols - 1) * colGap) / cols;
-        const rowH = dH / rows;
-        let fs = rowH * 0.62;
-        details.forEach(([l, v]) => { fs = Math.min(fs, colW / (textW(l + ': ', 1, 400) + textW(v, 1, 700))); });
-        details.forEach(([l, v], i) => {
-          const col = cols === 2 ? i % 2 : 0;
-          const row = cols === 2 ? Math.floor(i / 2) : i;
-          const x = pad + col * (colW + colGap);
-          const y = dTop + rowH * (row + 0.5);
-          o.push(txt(x, y, fs,
-            `<tspan fill-opacity="0.72">${esc(l)}: </tspan><tspan font-weight="700">${esc(v)}</tspan>`,
-            `fill="${t.text}"`));
-        });
-      }
-    }
-
-    if (!other && !hasMrp) {
+    if (!hasLogos && !hasName && !details.length && !hasBand) {
       o.push(txt(w / 2, h / 2, Math.min(h * 0.12, w * 0.06), 'Tick a field to add it', `fill="${t.text}" fill-opacity="0.4" text-anchor="middle"`));
+      return o.join('') + borderSVG(w, h, r, t);
     }
 
-    if (state.border) {
-      const sw = clamp(Math.min(w, h) * 0.012, 0.25, 0.8);
-      o.push(`<rect x="${sw / 2}" y="${sw / 2}" width="${r2(w - sw)}" height="${r2(h - sw)}" rx="${r2(Math.max(0, r - sw / 2))}" fill="none" stroke="${t.accent}" stroke-width="${r2(sw)}"/>`);
+    // Band text sizes depend only on U, so compute the plan for 1 or 2 detail columns and keep the better one.
+    const bandU = bandLines.reduce((a, k) => a + UNITS[k], 0) + GAP * Math.max(0, bandLines.length - 1);
+    function plan(cols) {
+      const blocks = [];
+      if (hasLogos) blocks.push({ kind: 'logos' });
+      if (hasName) blocks.push({ kind: 'name' });
+      const rows = Math.ceil(details.length / cols);
+      for (let i = 0; i < rows; i++) blocks.push({ kind: 'detail', row: i });
+      blocks.forEach((b) => { b.u = UNITS[b.kind]; b.after = GAP; });
+      // extra air around the divider between the header (logos / name) and the details
+      const hdr = blocks.filter((b) => b.kind !== 'detail');
+      if (hdr.length && details.length) hdr[hdr.length - 1].after = GAP + DIVIDER_GAP;
+      const topU = blocks.reduce((a, b, i) => a + b.u + (i < blocks.length - 1 ? b.after : 0), 0);
+      const bandTotalU = hasBand ? bandU + 2 * BAND_PAD : 0;
+      const fixed = blocks.length ? pad + (hasBand ? pad * 0.6 : pad) : 0;
+      const U = (h - fixed) / Math.max(topU + bandTotalU, 1e-6);
+      // detail font: one size for all rows, single line each
+      const colGap = pad * 1.2;
+      const colW = (innerW - (cols - 1) * colGap) / cols;
+      let dFs = UNITS.detail * U * 0.78;
+      details.forEach(([l, v]) => { dFs = Math.min(dFs, colW / (textW(`${l}: `, 1, 400) + textW(v, 1, 600))); });
+      return { blocks, U, cols, colW, colGap, dFs, bandTotalU, topU };
     }
-    return o.join('');
+    let P = plan(1);
+    if (details.length >= 2) { const P2 = plan(2); if (P2.dFs > P.dFs * 1.2) P = P2; }
+    const U = P.U;
+
+    // name font (single line) — sets the ceiling for the detail rows so the hierarchy holds
+    const name = hasName ? String(F.name.value).trim() : '';
+    const nameFs = hasName ? fitFs(name, innerW, UNITS.name * U * 0.8, 700) : Infinity;
+    const dFs = Math.min(P.dFs, nameFs * 0.85);
+
+    // ---- top stack
+    let y = P.blocks.length ? pad : 0;
+    let dividerY = null;
+    for (const b of P.blocks) {
+      const boxH = b.u * U;
+      if (b.kind === 'logos') {
+        const both = hasShop && hasBrand;
+        const maxW = both ? innerW * 0.46 : innerW * 0.6;
+        const place = (key, alignRight) => {
+          const aspect = F[key].aspect || 1;
+          let lw = Math.min(boxH * aspect, maxW), lh = lw / aspect;
+          if (lh > boxH) { lh = boxH; lw = lh * aspect; }
+          const lx = alignRight ? w - pad - lw : pad;
+          const ly = y + (boxH - lh) / 2;
+          o.push(`<image href="${F[key].value}" xlink:href="${F[key].value}" x="${r2(lx)}" y="${r2(ly)}" width="${r2(lw)}" height="${r2(lh)}" preserveAspectRatio="xMidYMid meet"/>`);
+        };
+        if (hasShop) place('shop', false);
+        if (hasBrand) place('brand', true);
+      } else if (b.kind === 'name') {
+        o.push(txt(pad, baseline(y, boxH, nameFs), nameFs, esc(name), `fill="${t.text}" font-weight="700"`));
+      } else if (b.kind === 'detail') {
+        for (let c = 0; c < P.cols; c++) {
+          const d = details[b.row * P.cols + c];
+          if (!d) continue;
+          const x = pad + c * (P.colW + P.colGap);
+          o.push(txt(x, baseline(y, boxH, dFs), dFs,
+            `<tspan fill-opacity="0.65">${esc(d[0])}: </tspan><tspan font-weight="600">${esc(d[1])}</tspan>`,
+            `fill="${t.text}"`));
+        }
+      }
+      if (b.after > GAP) dividerY = y + boxH + (b.after * U) / 2;
+      y += boxH + b.after * U;
+    }
+
+    // divider under the header (logos / name) when details follow
+    if (dividerY !== null) {
+      const ly = dividerY;
+      o.push(`<line x1="${r2(pad)}" x2="${r2(w - pad)}" y1="${r2(ly)}" y2="${r2(ly)}" stroke="${t.accent}" stroke-opacity="0.55" stroke-width="${r2(clamp(Math.min(w, h) * 0.006, 0.15, 0.5))}" stroke-linecap="round"/>`);
+    }
+
+    // ---- MRP band, flush with the bottom edge
+    if (hasBand) {
+      const onlyBand = !P.blocks.length;
+      const bandH = onlyBand ? h : P.bandTotalU * U;
+      const bandTop = h - bandH;
+      const ink = bestText(t.accent);
+      o.push(`<g clip-path="url(#clip-${uid})"><rect x="0" y="${r2(bandTop)}" width="${w}" height="${r2(bandH)}" fill="${t.accent}"/></g>`);
+      const linesH = bandU * U;
+      let by = bandTop + (bandH - linesH) / 2;
+      let mrpFs = Infinity;
+      for (const k of bandLines) {
+        const boxH = UNITS[k] * U;
+        if (k === 'mrp') {
+          const main = `MRP ${state.currency}${state.currency ? ' ' : ''}${formatNum(F.mrp.value)}${state.mrpUnit ? ' ' + state.mrpUnit : ''}`;
+          const note = state.taxNote ? 'Incl. of all taxes' : '';
+          const k2 = 0.5; // note size relative to MRP
+          const unitW = textW(main, 1, 800) + (note ? textW(note, k2, 400) + 1.2 : 0); // ~1.2em gap
+          mrpFs = Math.min(boxH * 0.8, innerW / unitW);
+          const yb = baseline(by, boxH, mrpFs);
+          o.push(txt(pad, yb, mrpFs, esc(main), `fill="${ink}" font-weight="800"`));
+          if (note) o.push(txt(w - pad, yb, mrpFs * k2, esc(note), `fill="${ink}" fill-opacity="0.8" text-anchor="end"`));
+        } else {
+          const str = bd.map(formatNum).join(' + ');
+          const fs = Math.min(fitFs(str, innerW, boxH * 0.8, 400), mrpFs * 0.62);
+          o.push(txt(pad, baseline(by, boxH, fs), fs, esc(str), `fill="${ink}" fill-opacity="0.55"`));
+        }
+        by += boxH + GAP * U;
+      }
+    }
+
+    return o.join('') + borderSVG(w, h, r, t);
+  }
+
+  function borderSVG(w, h, r, t) {
+    if (!state.border) return '';
+    const sw = clamp(Math.min(w, h) * 0.012, 0.25, 0.8);
+    return `<rect x="${sw / 2}" y="${sw / 2}" width="${r2(w - sw)}" height="${r2(h - sw)}" rx="${r2(Math.max(0, r - sw / 2))}" fill="none" stroke="${t.accent}" stroke-width="${r2(sw)}"/>`;
   }
 
   // ---------------------------------------------------------------- A4 packing (grid + mixed-orientation guillotine splits)
@@ -324,32 +360,29 @@
     if (state.allowRotate && Math.abs(w - h) > EPS) orients.push([h, w, true]);
 
     let best = null;
-    const consider = (list, label) => {
+    const consider = (list) => {
       const n = list.length, rot = list.filter((p) => p.rot).length;
       const mixed = rot > 0 && rot < n;
       if (!best || n > best.n || (n === best.n && (mixed < best.mixed || (mixed === best.mixed && rot < best.rot))))
-        best = { list, n, rot, mixed, label };
+        best = { list, n, rot, mixed };
     };
 
     for (const [a, b, rA] of orients) {
       const other = orients.find((o) => o[2] !== rA);
       const full = fit(W, H, a, b);
-      consider(grid(0, 0, W, H, a, b, rA), rA ? 'rotated' : 'upright');
+      consider(grid(0, 0, W, H, a, b, rA));
       if (!other) continue;
       const [c, d, rB] = other;
-      // rows of A on top, rest filled with B
       for (let k = 1; k < full.r; k++) {
         const used = k * (b + g);
-        consider([...grid(0, 0, W, H, a, b, rA, k), ...grid(0, used, W, H - used, c, d, rB)], 'mixed');
+        consider([...grid(0, 0, W, H, a, b, rA, k), ...grid(0, used, W, H - used, c, d, rB)]);
       }
-      // columns of A on the left, rest filled with B
       for (let k = 1; k < full.c; k++) {
         const used = k * (a + g);
-        consider([...grid(0, 0, W, H, a, b, rA, Infinity, k), ...grid(used, 0, W - used, H, c, d, rB)], 'mixed');
+        consider([...grid(0, 0, W, H, a, b, rA, Infinity, k), ...grid(used, 0, W - used, H, c, d, rB)]);
       }
     }
 
-    // centre the block on the printable area
     const list = best ? best.list : [];
     if (list.length) {
       const maxX = Math.max(...list.map((p) => p.x + p.fw)), maxY = Math.max(...list.map((p) => p.y + p.fh));
@@ -380,11 +413,14 @@
       `<defs><g id="stk-${uid}">${stickerSVG(uid)}</g></defs>${uses}${cuts}</svg>`;
   }
 
-  function singleSVG() {
+  function singleSVG(pxW, pxH, uid = 'single') {
     const { w, h } = state.sticker;
-    const px = 4; // screen px per mm
-    const scale = Math.min(1, 520 / (w * px), 260 / (h * px));
-    return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w * px * scale}" height="${h * px * scale}" viewBox="0 0 ${w} ${h}">${stickerSVG('single')}</svg>`;
+    if (!pxW) {
+      const px = 4; // screen px per mm
+      const scale = Math.min(1, 520 / (w * px), 260 / (h * px));
+      pxW = w * px * scale; pxH = h * px * scale;
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${pxW}" height="${pxH}" viewBox="0 0 ${w} ${h}">${stickerSVG(uid)}</svg>`;
   }
 
   // ---------------------------------------------------------------- render
@@ -396,9 +432,10 @@
 
     $('#single').innerHTML = singleSVG();
 
-    let total = 0, pages = [];
+    let total = 0;
+    const pages = [];
     if (perPage > 0) {
-      if (state.qtyMode === 'fill') { total = perPage; pages = [lay.list]; }
+      if (state.qtyMode === 'fill') { total = perPage; pages.push(lay.list); }
       else {
         total = Math.max(1, Math.floor(state.copies));
         const nPages = Math.min(MAX_PAGES, Math.ceil(total / perPage));
@@ -415,7 +452,6 @@
         `<div class="sheet"><div class="cap"><span>A4 · page ${i + 1} of ${pages.length}</span><span>${pl.length} sticker${pl.length === 1 ? '' : 's'}</span></div>${pageSVG(pl, i, true)}</div>`).join('');
     }
 
-    // stats
     const used = perPage * w * h;
     const util = (used / (A4.w * A4.h)) * 100;
     const upright = perPage - lay.rot;
@@ -430,6 +466,7 @@
     ].join('');
 
     renderContrast();
+    renderBreakdownSum();
     save();
   }
   const stat = (k, v, s, warn) => `<div class="stat${warn ? ' warn' : ''}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
@@ -447,29 +484,64 @@
   let raf = 0;
   const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(render); };
 
+  // ---------------------------------------------------------------- price breakdown UI
+  function renderBreakdownList() {
+    const vals = state.fields.breakdown.values;
+    $('#bd-list').innerHTML = vals.map((v, i) => `
+      <div class="bd-item">
+        <span class="plus">${i ? '+' : ''}</span>
+        <input type="number" step="any" inputmode="decimal" data-i="${i}" value="${esc(v)}" placeholder="Value ${i + 1}" aria-label="Breakdown value ${i + 1}" />
+        <button type="button" class="rm" data-i="${i}" title="Remove this value" aria-label="Remove value ${i + 1}">×</button>
+      </div>`).join('');
+  }
+  function renderBreakdownSum() {
+    const el = $('#bd-sum');
+    const vals = state.fields.breakdown.values.map((v) => num(v, NaN)).filter(Number.isFinite);
+    if (!vals.length) { el.textContent = ''; el.className = 'bd-sum'; return; }
+    const sum = Math.round(vals.reduce((a, b) => a + b, 0) * 100) / 100;
+    const mrp = num(state.fields.mrp.value, NaN);
+    if (Number.isFinite(mrp) && Math.abs(sum - mrp) < 0.005) {
+      el.className = 'bd-sum ok'; el.textContent = `Adds up to ${formatNum(sum)} ✓ matches MRP`;
+    } else {
+      el.className = 'bd-sum off';
+      el.innerHTML = `Adds up to ${formatNum(sum)}${Number.isFinite(mrp) ? ` (MRP is ${formatNum(mrp)})` : ''} <button type="button" class="link" id="bd-use">Set MRP to ${formatNum(sum)}</button>`;
+      $('#bd-use').disabled = !state.fields.breakdown.on || !state.fields.mrp.on;
+    }
+  }
+
   // ---------------------------------------------------------------- colours UI
   let applyTarget = 'bg';
+  const activePalette = () => {
+    const F = state.fields;
+    const src = state.paletteSource;
+    if (F[src] && F[src].value && F[src].palette.length) return F[src].palette;
+    const other = LOGO_KEYS.find((k) => F[k].value && F[k].palette.length);
+    return other ? F[other].palette : [];
+  };
   function renderPaletteUI() {
-    const pal = state.palette || [];
-    const wrap = $('#logo-colors-wrap');
-    wrap.classList.toggle('hidden', !pal.length);
+    const F = state.fields;
+    const avail = LOGO_KEYS.filter((k) => F[k].value && F[k].palette.length);
+    if (avail.length && !avail.includes(state.paletteSource)) state.paletteSource = avail[0];
+    $('#palette-source-wrap').classList.toggle('hidden', avail.length < 2);
+    $$('#palette-source button').forEach((b) => b.classList.toggle('on', b.dataset.src === state.paletteSource));
+
+    const pal = activePalette();
+    $('#logo-colors-wrap').classList.toggle('hidden', !pal.length);
     $('#palette-hint').textContent = pal.length
       ? 'Themes below are generated from your logo colours. Pick one, or fine-tune with the custom pickers.'
-      : 'Upload a brand logo to get colour suggestions taken from it.';
+      : 'Upload a shop or brand logo to get colour suggestions taken from it.';
     $('#logo-colors').innerHTML = pal.map((p) =>
       `<button type="button" class="swatch" style="background:${p.hex}" data-hex="${p.hex}" title="${p.hex} · ${(p.share * 100).toFixed(0)}% of logo"><small>${p.hex}</small></button>`).join('');
 
-    const themes = buildThemes(pal);
-    $('#themes').innerHTML = themes.map((t) => {
-      const active = t.bg === state.theme.bg && t.text === state.theme.text && t.accent === state.theme.accent;
-      return `<button type="button" class="theme${active ? ' active' : ''}" data-theme='${JSON.stringify(t)}' title="${t.name}: background ${t.bg}, text ${t.text}, accent ${t.accent}">
+    $('#themes').innerHTML = buildThemes(pal).map((t) => `
+      <button type="button" class="theme" data-theme='${JSON.stringify(t)}' title="${t.name}: background ${t.bg}, text ${t.text}, accent ${t.accent}">
         <div class="chip" style="background:${t.bg}">
           <div class="top" style="color:${t.text}">Aa</div>
           <div class="band" style="background:${t.accent};color:${bestText(t.accent)}">MRP</div>
         </div>
         <div class="name"><span>${t.name}</span></div>
-      </button>`;
-    }).join('');
+      </button>`).join('');
+    syncPickers();
   }
 
   function syncPickers() {
@@ -483,33 +555,30 @@
   }
 
   // ---------------------------------------------------------------- logo upload
-  function handleLogo(file) {
+  function handleLogo(file, key) {
     if (!file || !file.type.startsWith('image/')) return;
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
-        // normalise: downscale large logos to keep the page and saved state light
         const maxSide = 800;
-        const sc = Math.min(1, maxSide / Math.max(img.naturalWidth || maxSide, img.naturalHeight || maxSide));
-        const cw = Math.max(1, Math.round((img.naturalWidth || maxSide) * sc));
-        const ch = Math.max(1, Math.round((img.naturalHeight || maxSide) * sc));
+        const nw = img.naturalWidth || maxSide, nh = img.naturalHeight || maxSide;
+        const sc = Math.min(1, maxSide / Math.max(nw, nh));
+        const cw = Math.max(1, Math.round(nw * sc)), ch = Math.max(1, Math.round(nh * sc));
         const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
         cv.getContext('2d').drawImage(img, 0, 0, cw, ch);
         const trimmed = trimTransparent(cv);
-        state.fields.brand.value = trimmed.toDataURL('image/png');
-        state.fields.brand.aspect = trimmed.width / trimmed.height;
-        state.fields.brand.on = true;
+        const f = state.fields[key];
+        f.value = trimmed.toDataURL('image/png');
+        f.aspect = trimmed.width / trimmed.height;
+        f.on = true;
         const pImg = new Image();
         pImg.onload = () => {
-          state.palette = extractPalette(pImg);
-          const themes = buildThemes(state.palette);
-          // auto-apply the first logo-based theme that uses the logo colour
-          const pick = themes.find((t) => t.id === 'clean') || themes[0];
-          if (pick) state.theme = { bg: pick.bg, text: pick.text, accent: pick.accent };
-          renderPaletteUI(); syncForm(); syncPickers(); schedule();
+          f.palette = extractPalette(pImg);
+          state.paletteSource = key;
+          renderPaletteUI(); syncForm(); schedule();
         };
-        pImg.src = state.fields.brand.value;
+        pImg.src = f.value;
       };
       img.onerror = () => alert('Could not read that image. Try a PNG, JPG or SVG file.');
       img.src = reader.result;
@@ -534,19 +603,22 @@
   }
 
   // ---------------------------------------------------------------- form wiring
+  const TEXT_KEYS = ['name', 'mrp', 'code', 'size', 'surface', 'color'];
   function syncForm() {
     const F = state.fields;
+    renderBreakdownList();
     for (const k of Object.keys(F)) {
       const row = $(`.field[data-field="${k}"]`);
       const on = !!F[k].on;
       $(`#en-${k}`).checked = on;
       row.classList.toggle('locked', !on);
       $$('input:not(.enable), select, button', row).forEach((el) => { el.disabled = !on; });
-      if (k !== 'brand') $(`#f-${k}`).value = F[k].value ?? '';
+      if (TEXT_KEYS.includes(k)) $(`#f-${k}`).value = F[k].value ?? '';
     }
-    const thumb = $('#logo-thumb');
-    thumb.innerHTML = F.brand.value ? `<img src="${F.brand.value}" alt="Brand logo"/>` : '<span>No logo</span>';
-    $('#logo-remove').classList.toggle('hidden', !F.brand.value);
+    for (const k of LOGO_KEYS) {
+      $(`#${k}-thumb`).innerHTML = F[k].value ? `<img src="${F[k].value}" alt="${k} logo"/>` : '<span>No logo</span>';
+      $(`#${k}-remove`).classList.toggle('hidden', !F[k].value);
+    }
 
     $('#f-currency').value = state.currency;
     $('#f-mrp-unit').value = state.mrpUnit;
@@ -559,23 +631,48 @@
     $('#s-border').checked = state.border;
     $('#s-cut').checked = state.cutLines;
     $('#s-rotate').checked = state.allowRotate;
+    renderBreakdownSum();
   }
 
   function bind() {
-    // enable / lock checkboxes
     for (const k of Object.keys(state.fields)) {
       $(`#en-${k}`).addEventListener('change', (e) => { state.fields[k].on = e.target.checked; syncForm(); schedule(); });
-      if (k !== 'brand') $(`#f-${k}`).addEventListener('input', (e) => { state.fields[k].value = e.target.value; schedule(); });
+      if (TEXT_KEYS.includes(k)) $(`#f-${k}`).addEventListener('input', (e) => { state.fields[k].value = e.target.value; schedule(); });
     }
-    $('#f-brand').addEventListener('change', (e) => { handleLogo(e.target.files[0]); e.target.value = ''; });
-    $('#logo-remove').addEventListener('click', () => {
-      state.fields.brand.value = null; state.palette = [];
-      renderPaletteUI(); syncForm(); syncPickers(); schedule();
+
+    // logos
+    for (const k of LOGO_KEYS) {
+      $(`#f-${k}`).addEventListener('change', (e) => { handleLogo(e.target.files[0], k); e.target.value = ''; });
+      $(`#${k}-remove`).addEventListener('click', () => {
+        Object.assign(state.fields[k], { value: null, palette: [], aspect: 1 });
+        renderPaletteUI(); syncForm(); schedule();
+      });
+      const row = $(`.field[data-field="${k}"]`);
+      row.addEventListener('dragover', (e) => { if (state.fields[k].on) e.preventDefault(); });
+      row.addEventListener('drop', (e) => { e.preventDefault(); if (state.fields[k].on) handleLogo(e.dataTransfer.files[0], k); });
+    }
+
+    // price breakdown
+    const bdVals = () => state.fields.breakdown.values;
+    $('#bd-add').addEventListener('click', () => {
+      bdVals().push(''); renderBreakdownList(); schedule();
+      const inputs = $$('#bd-list input'); inputs[inputs.length - 1].focus();
     });
-    // drag & drop a logo onto the brand row
-    const brandRow = $('.field[data-field="brand"]');
-    brandRow.addEventListener('dragover', (e) => { if (state.fields.brand.on) e.preventDefault(); });
-    brandRow.addEventListener('drop', (e) => { e.preventDefault(); if (state.fields.brand.on) handleLogo(e.dataTransfer.files[0]); });
+    $('#bd-list').addEventListener('input', (e) => {
+      if (e.target.matches('input')) { bdVals()[+e.target.dataset.i] = e.target.value; schedule(); }
+    });
+    $('#bd-list').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); $('#bd-add').click(); }
+    });
+    $('#bd-list').addEventListener('click', (e) => {
+      const b = e.target.closest('.rm'); if (!b) return;
+      bdVals().splice(+b.dataset.i, 1); renderBreakdownList(); schedule();
+    });
+    $('#bd-sum').addEventListener('click', (e) => {
+      if (e.target.id !== 'bd-use') return;
+      const sum = breakdownValues().reduce((a, b) => a + b, 0);
+      state.fields.mrp.value = String(Math.round(sum * 100) / 100); syncForm(); schedule();
+    });
 
     $('#f-currency').addEventListener('change', (e) => { state.currency = e.target.value; schedule(); });
     $('#f-mrp-unit').addEventListener('change', (e) => { state.mrpUnit = e.target.value; schedule(); });
@@ -599,6 +696,7 @@
     }));
 
     // colours
+    $$('#palette-source button').forEach((b) => b.addEventListener('click', () => { state.paletteSource = b.dataset.src; renderPaletteUI(); save(); }));
     $$('#apply-target button').forEach((b) => b.addEventListener('click', () => {
       applyTarget = b.dataset.target;
       $$('#apply-target button').forEach((x) => x.classList.toggle('on', x === b));
@@ -619,9 +717,10 @@
     $('#btn-print').addEventListener('click', () => { render(); window.print(); });
     $('#btn-svg').addEventListener('click', downloadSVG);
     $('#btn-png').addEventListener('click', downloadPNG);
+    $('#btn-single-pdf').addEventListener('click', downloadSinglePDF);
     $('#btn-reset').addEventListener('click', () => {
       if (!confirm('Reset all fields, colours and settings to defaults?')) return;
-      state = clone(DEFAULTS); renderPaletteUI(); syncForm(); syncPickers(); render();
+      state = clone(DEFAULTS); syncForm(); renderPaletteUI(); render();
     });
   }
 
@@ -636,6 +735,16 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
+  async function svgToCanvas(svg, pxW, pxH) {
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    try {
+      const img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url; });
+      const cv = document.createElement('canvas'); cv.width = pxW; cv.height = pxH;
+      const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, pxW, pxH);
+      ctx.drawImage(img, 0, 0, pxW, pxH);
+      return cv;
+    } finally { URL.revokeObjectURL(url); }
+  }
   function downloadSVG() {
     if (!lastPages.length) return;
     lastPages.forEach((pl, i) => {
@@ -648,25 +757,56 @@
     if (!lastPages.length) return;
     const DPI = 300, pxW = Math.round((A4.w / 25.4) * DPI), pxH = Math.round((A4.h / 25.4) * DPI);
     for (let i = 0; i < lastPages.length; i++) {
-      const svg = pageSVG(lastPages[i], i, false);
-      const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
       try {
-        const img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url; });
-        const cv = document.createElement('canvas'); cv.width = pxW; cv.height = pxH;
-        const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, pxW, pxH);
-        ctx.drawImage(img, 0, 0, pxW, pxH);
+        const cv = await svgToCanvas(pageSVG(lastPages[i], i, false), pxW, pxH);
         const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
         const suffix = lastPages.length > 1 ? `-page${i + 1}` : '';
         triggerDownload(blob, `${fileBase()}-A4${suffix}.png`);
       } catch { alert('PNG export failed in this browser. Use Download SVG or Print / Save PDF instead.'); break; }
-      finally { URL.revokeObjectURL(url); }
     }
+  }
+
+  /** One-page PDF exactly the size of one sticker, holding a 600 dpi image of it. */
+  async function downloadSinglePDF() {
+    const { w, h } = state.sticker;
+    const dpi = Math.min(600, 6000 / (Math.max(w, h) / 25.4));
+    const pxW = Math.round((w / 25.4) * dpi), pxH = Math.round((h / 25.4) * dpi);
+    try {
+      const cv = await svgToCanvas(singleSVG(pxW, pxH, 'pdf'), pxW, pxH);
+      const jpg = await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.95));
+      const bytes = new Uint8Array(await jpg.arrayBuffer());
+      const pt = (mm) => (mm * 72) / 25.4;
+      triggerDownload(buildImagePDF(bytes, pxW, pxH, pt(w), pt(h)), `${fileBase()}-sticker.pdf`);
+    } catch { alert('PDF export failed in this browser.'); }
+  }
+
+  /** Minimal PDF 1.4 writer: one page, one full-bleed JPEG. */
+  function buildImagePDF(jpeg, iw, ih, pw, ph) {
+    const enc = new TextEncoder();
+    const parts = []; const offs = []; let len = 0;
+    const push = (x) => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+    const obj = (n, write) => { offs[n] = len; push(`${n} 0 obj\n`); write(); push('\nendobj\n'); };
+    const f = (n) => n.toFixed(3);
+    push('%PDF-1.4\n');
+    push(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
+    obj(1, () => push('<< /Type /Catalog /Pages 2 0 R >>'));
+    obj(2, () => push('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'));
+    obj(3, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(pw)} ${f(ph)}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`));
+    obj(4, () => {
+      push(`<< /Type /XObject /Subtype /Image /Width ${iw} /Height ${ih} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`);
+      push(jpeg); push('\nendstream');
+    });
+    const content = `q ${f(pw)} 0 0 ${f(ph)} 0 0 cm /Im0 Do Q`;
+    obj(5, () => push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`));
+    const xref = len;
+    push(`xref\n0 6\n0000000000 65535 f \n${[1, 2, 3, 4, 5].map((n) => `${String(offs[n]).padStart(10, '0')} 00000 n \n`).join('')}`);
+    push(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+    return new Blob(parts, { type: 'application/pdf' });
   }
 
   // ---------------------------------------------------------------- boot
   bind();
   syncForm();
   renderPaletteUI();
-  syncPickers();
   render();
 })();
