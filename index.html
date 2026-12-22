@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Yash Marble Sticker Maker</title>
   <link rel="icon" type="image/png" href="assets/yash-logo.png" />
-  <link rel="stylesheet" href="styles.css?v=4" />
+  <link rel="stylesheet" href="styles.css?v=7" />
 </head>
 <body>
   <a class="skip-link" href="#form-panel">Skip to sticker form</a>
@@ -66,8 +66,11 @@
         </div>
 
         <div class="copies-row" id="copies-row">
-          <label for="p-copies">Copies of this product</label>
-          <input type="number" id="p-copies" min="1" max="2000" step="1" />
+          <label for="p-copies">Quantity of this product</label>
+          <div class="copies-ctl">
+            <input type="number" id="p-copies" min="0" max="2000" step="1" inputmode="numeric" />
+            <button type="button" id="fill-page" class="small-btn">Fill a page</button>
+          </div>
         </div>
 
         <div class="field" data-field="name">
@@ -190,54 +193,18 @@
       <section class="card" aria-labelledby="logos-title" id="logos-card">
         <div class="card-head">
           <h2 id="logos-title">Brand logos <span class="count" id="logo-count"></span></h2>
-          <p class="hint">Upload all your brand logos here. Name each one as the brand appears in your sheet, and products are matched to it automatically.</p>
+          <p class="hint">American Standard and GROHE are built in. Upload your other brand logos here and name each one as the brand appears in your sheet (or as the sheet’s name), and products are matched to it automatically.</p>
         </div>
         <label class="dropzone" id="logo-drop">
           <input type="file" id="logo-files" accept="image/*" multiple class="visually-hidden-input" />
           <span class="dz-title">Drop logo images here</span>
           <span class="dz-sub">or <u>choose files</u>. You can select many at once.</span>
         </label>
-        <ul class="logo-lib" id="logo-lib" aria-label="Uploaded logos"></ul>
+        <ul class="logo-lib" id="logo-lib" aria-label="Brand logos"></ul>
         <div class="btn-row" id="automatch-row">
           <button type="button" id="btn-automatch" class="ghost small">Match logos to products by brand name</button>
           <span class="bd-sum" id="automatch-status"></span>
         </div>
-      </section>
-
-      <!-- Colours -->
-      <section class="card" aria-labelledby="colors-title">
-        <div class="card-head">
-          <h2 id="colors-title">Sticker colors</h2>
-          <p class="hint" id="palette-hint"></p>
-        </div>
-
-        <div id="palette-source-wrap" class="hidden">
-          <div class="mini-label" id="src-label">Take colours from</div>
-          <div class="seg" id="palette-source" role="group" aria-labelledby="src-label">
-            <button type="button" data-src="company">Yash logo</button>
-            <button type="button" data-src="brand">This product’s brand logo</button>
-          </div>
-        </div>
-        <div id="logo-colors-wrap" class="hidden">
-          <div class="mini-label" id="apply-label">Colours found in the logo <span class="muted">— click one to apply to</span></div>
-          <div class="seg" id="apply-target" role="group" aria-labelledby="apply-label">
-            <button type="button" data-target="bg" class="on" aria-pressed="true">Background</button>
-            <button type="button" data-target="text" aria-pressed="false">Text</button>
-            <button type="button" data-target="accent" aria-pressed="false">Accent</button>
-          </div>
-          <div class="swatches" id="logo-colors"></div>
-        </div>
-
-        <div class="mini-label">Suggested themes</div>
-        <div class="themes" id="themes"></div>
-
-        <div class="mini-label">Custom</div>
-        <div class="pickers">
-          <label><input type="color" id="c-bg" /> <span>Background</span></label>
-          <label><input type="color" id="c-text" /> <span>Text</span></label>
-          <label><input type="color" id="c-accent" /> <span>Accent / MRP band</span></label>
-        </div>
-        <div class="contrast" id="contrast"></div>
       </section>
 
       <!-- Setup -->
@@ -252,15 +219,9 @@
           <label class="num">Corner radius<input type="number" id="s-r" min="0" max="50" step="0.5" /></label>
           <label class="num">Gap between<input type="number" id="s-gap" min="0" max="20" step="0.5" /></label>
           <label class="num">Page margin<input type="number" id="s-margin" min="0" max="30" step="0.5" /></label>
-          <label class="num">Quantity
-            <select id="s-qtymode">
-              <option value="fill">Full page per product</option>
-              <option value="count">Set copies per product</option>
-            </select>
-          </label>
         </div>
         <div class="default-copies" id="default-copies">
-          <label for="s-copies">Default copies</label>
+          <label for="s-copies">Default quantity for new products</label>
           <input type="number" id="s-copies" min="1" max="2000" step="1" />
           <button type="button" id="copies-all" class="small-btn">Apply to all products</button>
         </div>
@@ -272,7 +233,7 @@
           <button type="button" data-preset="90x50">90×50</button>
           <button type="button" data-preset="100x70">100×70</button>
         </div>
-        <label class="inline-check"><input type="checkbox" id="s-border" /> Accent border on sticker</label>
+        <label class="inline-check"><input type="checkbox" id="s-border" /> Coloured border on sticker <span class="muted">(colour comes from the brand logo)</span></label>
         <label class="inline-check"><input type="checkbox" id="s-cut" /> Print grey cut lines</label>
         <label class="inline-check"><input type="checkbox" id="s-rotate" /> Allow rotated stickers to reduce waste</label>
       </section>
@@ -325,13 +286,21 @@
           </div>
           <div class="imp-grid">
             <label class="num" id="imp-sheet-wrap">Sheet<select id="imp-sheet"></select></label>
-            <label class="num">Heading row<select id="imp-header"></select></label>
+            <label class="num" id="imp-header-wrap">Heading row<select id="imp-header"></select></label>
           </div>
           <fieldset class="map">
             <legend>Which column goes into each field?</legend>
+            <p class="imp-all-note" id="imp-all-note" hidden>Every sheet is read with its own heading row and columns, found automatically. Rows with no Brand cell take their brand from the sheet’s name, so a sheet called “Grohe” gets the GROHE logo. To set columns by hand, pick a single sheet above.</p>
+            <div id="imp-map-wrap">
             <div class="map-grid" id="imp-map"></div>
             <div class="mini-label" id="bd-cols-label">Price breakdown columns <span class="muted">— values are joined as “a + b + …”</span></div>
             <div class="bd-cols" id="imp-bd-cols" role="group" aria-labelledby="bd-cols-label"></div>
+            </div>
+            <div class="imp-qty">
+              <label for="imp-default-qty">Quantity for rows without one</label>
+              <input type="number" id="imp-default-qty" min="0" max="2000" step="1" value="1" inputmode="numeric" />
+              <span class="muted" id="imp-qty-hint"></span>
+            </div>
           </fieldset>
           <div class="mini-label">Preview <span class="muted" id="imp-preview-count"></span></div>
           <div class="imp-preview" tabindex="0" aria-label="Preview of imported products"><table id="imp-preview"></table></div>
@@ -351,8 +320,9 @@
   </dialog>
 
   <!-- Bump ?v= on every release so browsers fetch new files instead of a cached mix of old and new -->
-  <script src="logo.js?v=4"></script>
-  <script src="sheets.js?v=4"></script>
-  <script src="app.js?v=4"></script>
+  <script src="logo.js?v=7"></script>
+  <script src="sheets.js?v=7"></script>
+  <script src="brands.js?v=7"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

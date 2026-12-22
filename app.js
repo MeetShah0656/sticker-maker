@@ -35,13 +35,11 @@
       mrpUnit: '',
       taxNote: true,
       sticker: { w: 70, h: 40, r: 3, gap: 2, margin: 5 },
-      qtyMode: 'fill',
-      defaultCopies: 12,
+      defaultCopies: 1,
+      version: 2,
       border: true,
       cutLines: false,
       allowRotate: true,
-      theme: { bg: '#ffffff', text: '#111111', accent: '#c2272d' },
-      paletteSource: 'company',
     };
   }
 
@@ -93,10 +91,12 @@
     s.fields = Object.assign(defaults().fields, saved.fields || {});
     for (const k of Object.keys(s.fields)) s.fields[k] = { on: !!(s.fields[k] && s.fields[k].on) };
     s.sticker = Object.assign(defaults().sticker, saved.sticker || {});
-    s.theme = Object.assign(defaults().theme, saved.theme || {});
     s.products = (saved.products && saved.products.length ? saved.products : d.products).map((p) => newProduct(p));
     s.logos = (saved.logos || []).filter((l) => l && l.src);
     if (!s.products.some((p) => p.id === s.current)) s.current = s.products[0].id;
+    // v1 printed a full page per product by default; now every product has its own quantity (default 1)
+    if (saved.version !== 2) { if (saved.qtyMode !== 'count') s.defaultCopies = 1; s.version = 2; }
+    s.qtyMode = undefined;
     return s;
   }
 
@@ -116,9 +116,7 @@
       }
       ['currency', 'mrpUnit', 'taxNote', 'border', 'cutLines', 'allowRotate'].forEach((k) => { if (k in old) s[k] = old[k]; });
       if (old.sticker) Object.assign(s.sticker, old.sticker);
-      if (old.theme) Object.assign(s.theme, old.theme);
-      if (old.qtyMode) s.qtyMode = old.qtyMode;
-      if (old.copies) s.defaultCopies = old.copies;
+      if (old.qtyMode === 'count' && old.copies) s.defaultCopies = old.copies;
       return s;
     } catch { return null; }
   }
@@ -143,7 +141,25 @@
   }
 
   const cur = () => state.products.find((p) => p.id === state.current) || state.products[0];
-  const logoById = (id) => state.logos.find((l) => l.id === id) || null;
+  // built-in brand logos (brands.js) are always available; uploaded ones live in state.logos
+  const BUILTIN = (window.BUILTIN_LOGOS || []).map((l) => ({ ...l, palette: [] }));
+  const allLogos = () => BUILTIN.concat(state.logos);
+  const logoById = (id) => allLogos().find((l) => l.id === id) || null;
+  /** Stickers to print for a product. 0 skips it. Empty means the default quantity (1 unless changed). */
+  const copiesOf = (p) => {
+    const n = Math.floor(num(p.copies, state.defaultCopies));
+    return Number.isFinite(n) ? clamp(n, 0, 2000) : 1;
+  };
+  /** Change one product's quantity without rebuilding the list (keeps keyboard focus where it is). */
+  function setCopies(p, v, fromEl) {
+    p.copies = clamp(v, 0, 2000);
+    $$(`#product-list .qty-in[data-id="${p.id}"]`).forEach((el) => { if (el !== fromEl) el.value = p.copies; });
+    if (p.id === state.current && document.activeElement !== $('#p-copies')) $('#p-copies').value = p.copies;
+    const total = state.products.reduce((a, x) => a + copiesOf(x), 0);
+    $('#product-count').textContent = `(${state.products.length} · ${total} sticker${total === 1 ? '' : 's'})`;
+    schedule();
+  }
+  const importDefaultQty = () => { const v = Math.floor(num($('#imp-default-qty').value, 1)); return clamp(Number.isFinite(v) ? v : 1, 0, 2000); };
 
   // ---------------------------------------------------------------- colour helpers
   const hexToRgb = (h) => { h = h.replace('#', ''); if (h.length === 3) h = h.split('').map((c) => c + c).join(''); const n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
@@ -201,35 +217,6 @@
     return out.map((c) => ({ hex: c.hex, share: c.n / px.length }));
   }
 
-  function buildThemes(palette) {
-    const hexes = palette.map((p) => p.hex);
-    const ordered = hexes.filter((h) => !isNeutral(h));
-    const main = ordered[0] || hexes[0] || '#c2272d';
-    const second = ordered.find((h) => h !== main && contrast(h, main) > 1.6) || null;
-    const themes = [];
-    const add = (id, name, bg, text, accent) => {
-      if (themes.some((t) => t.bg === bg && t.text === text && t.accent === accent)) return;
-      themes.push({ id, name, bg, text, accent });
-    };
-    add('clean', 'Clean', '#ffffff', '#111111', towardContrast(main, '#ffffff', 3));
-    const soft = mix(main, '#ffffff', 0.88);
-    add('soft', 'Soft', soft, towardContrast(main, soft, 7), towardContrast(main, soft, 3));
-    {
-      const bg = main, text = bestText(bg);
-      const accent = second && contrast(second, bg) >= 2.2 ? second : towardContrast(text === '#ffffff' ? mix(bg, '#000', 0.45) : mix(bg, '#fff', 0.6), bg, 2.2);
-      add('bold', 'Bold', bg, text, accent);
-    }
-    { const bg = mix(main, '#0b0b10', 0.78); add('dark', 'Dark', bg, '#ffffff', towardContrast(main, bg, 3)); }
-    if (second) {
-      add('duo', 'Duo', '#ffffff', towardContrast(main, '#ffffff', 7), towardContrast(second, '#ffffff', 3));
-      const bg2 = mix(second, '#ffffff', 0.86);
-      add('soft2', 'Soft 2', bg2, towardContrast(main, bg2, 7), towardContrast(second, bg2, 3));
-    }
-    const third = ordered.find((h) => h !== main && h !== second);
-    if (third) add('bold2', 'Bold 2', third, bestText(third), towardContrast(main, third, 2.2));
-    add('mono', 'Mono', '#ffffff', '#111111', '#111111');
-    return themes.slice(0, 8);
-  }
 
   // ---------------------------------------------------------------- brand ↔ logo matching
   const norm = (s) => String(s ?? '').toLowerCase().replace(/\blogo\b/g, '').replace(/[^a-z0-9]/g, '');
@@ -245,18 +232,19 @@
     return 1 - prev[n] / Math.max(m, n);
   }
   /** Best logo for a brand name, or null. Exact > one contains the other > close spelling. */
-  function matchLogo(brandName, logos = state.logos) {
+  function matchLogo(brandName, logos = allLogos()) {
     const b = norm(brandName);
     if (!b) return null;
     let best = null, bestScore = 0;
     for (const l of logos) {
-      const n = norm(l.name);
-      if (!n) continue;
-      let s = 0;
-      if (n === b) s = 1;
-      else if (Math.min(n.length, b.length) >= 3 && (n.includes(b) || b.includes(n))) s = 0.9;
-      else s = similarity(n, b);
-      if (s > bestScore) { bestScore = s; best = l; }
+      for (const n of [l.name, ...(l.aliases || [])].map(norm)) {
+        if (!n) continue;
+        let s = 0;
+        if (n === b) s = 1;
+        else if (Math.min(n.length, b.length) >= 3 && (n.includes(b) || b.includes(n))) s = 0.9;
+        else s = similarity(n, b);
+        if (s > bestScore) { bestScore = s; best = l; }
+      }
     }
     return bestScore >= 0.75 ? best : null;
   }
@@ -328,7 +316,7 @@
   function stickerSVG(p, uidStr) {
     const { w, h } = state.sticker;
     const r = clamp(state.sticker.r, 0, Math.min(w, h) / 2);
-    const t = state.theme;
+    const t = themeFor(p);
     const pad = Math.max(Math.min(w, h) * 0.075, r * 0.45);
     const innerW = w - 2 * pad;
     const brandLogo = state.fields.brand.on ? logoById(p.logoId) : null;
@@ -450,8 +438,8 @@
   // cache sticker markup: re-measuring hundreds of products on every keystroke is wasteful
   const stickerCache = new Map();
   function globalsKey() {
-    return JSON.stringify([state.fields, state.sticker, state.theme, state.currency, state.mrpUnit, state.taxNote, state.border,
-      state.logos.map((l) => [l.id, l.aspect])]);
+    return JSON.stringify([state.fields, state.sticker, state.currency, state.mrpUnit, state.taxNote, state.border,
+      allLogos().map((l) => [l.id, l.aspect, accentFromLogo(l)])]);
   }
   function productDef(p, gk) {
     const key = gk + JSON.stringify(p);
@@ -509,17 +497,11 @@
     const per = lay.n;
     if (!per) return [];
     const pages = [];
-    if (state.qtyMode === 'fill') {
-      for (const p of state.products) pages.push(lay.list.map((s) => ({ ...s, pid: p.id })));
-    } else {
-      const seq = [];
-      for (const p of state.products) {
-        const n = clamp(Math.floor(num(p.copies, state.defaultCopies)) || 1, 1, 2000);
-        for (let i = 0; i < n; i++) seq.push(p.id);
-      }
-      for (let i = 0; i < seq.length && pages.length < MAX_PAGES; i += per) {
-        pages.push(seq.slice(i, i + per).map((pid, j) => ({ ...lay.list[j], pid })));
-      }
+    // every product's stickers, one after another, packed onto shared pages
+    const seq = [];
+    for (const p of state.products) for (let i = 0; i < copiesOf(p); i++) seq.push(p.id);
+    for (let i = 0; i < seq.length && pages.length < MAX_PAGES; i += per) {
+      pages.push(seq.slice(i, i + per).map((pid, j) => ({ ...lay.list[j], pid })));
     }
     return pages.slice(0, MAX_PAGES);
   }
@@ -564,7 +546,7 @@
     const gk = globalsKey();
 
     // shared defs: logos once, one sticker per product
-    $('#defs').innerHTML = logoSymbols(state.logos.map((l) => l.id)) + state.products.map((p) => productDef(p, gk)).join('');
+    $('#defs').innerHTML = logoSymbols(allLogos().map((l) => l.id)) + state.products.map((p) => productDef(p, gk)).join('');
 
     const p = cur();
     const px = 4, scale = Math.min(1, 520 / (w * px), 260 / (h * px));
@@ -587,7 +569,6 @@
       stat('Pages', pages.length, `${total} sticker${total === 1 ? '' : 's'} · ${state.products.length} product${state.products.length === 1 ? '' : 's'}`, pages.length >= MAX_PAGES),
     ].join('');
 
-    renderContrast();
     renderBreakdownSum();
     save();
   }
@@ -599,7 +580,9 @@
     const pages = lastPages;
     if (!pages.length) {
       const lay = computeLayout();
-      pagesEl.innerHTML = `<div class="empty">The sticker (${w} × ${h} mm) doesn't fit inside the printable area (${r2(lay.W)} × ${r2(lay.H)} mm). Make it smaller or reduce the page margin.</div>`;
+      pagesEl.innerHTML = lay.n
+        ? `<div class="empty">Every product's quantity is 0. Set a quantity in the product list to print stickers.</div>`
+        : `<div class="empty">The sticker (${w} × ${h} mm) doesn't fit inside the printable area (${r2(lay.W)} × ${r2(lay.H)} mm). Make it smaller or reduce the page margin.</div>`;
       $('#pages-note').textContent = '';
       return;
     }
@@ -613,15 +596,6 @@
       ? `Showing the first ${shown.length} of ${pages.length} pages. Print and A4 PDF include all pages.` : '';
   }
 
-  function renderContrast() {
-    const t = state.theme;
-    const badge = (label, ratio, min) => {
-      const cls = ratio >= 7 ? 'good' : ratio >= min ? 'ok' : 'bad';
-      return `<span>${label} <span class="badge ${cls}">${ratio.toFixed(1)}:1</span></span>`;
-    };
-    $('#contrast').innerHTML = badge('Text on background', contrast(t.text, t.bg), 4.5) + badge('MRP band text', contrast(bestText(t.accent), t.accent), 4.5);
-  }
-
   let raf = 0;
   const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(render); };
 
@@ -630,21 +604,26 @@
   function renderProductList() {
     const list = $('#product-list');
     const n = state.products.length;
-    $('#product-count').textContent = `(${n})`;
+    const total = state.products.reduce((a, p) => a + copiesOf(p), 0);
+    $('#product-count').textContent = `(${n} · ${total} sticker${total === 1 ? '' : 's'})`;
     $('#product-search-wrap').classList.toggle('hidden', n < 6);
     const term = norm(searchTerm);
     const items = state.products.filter((p) => !term || norm([p.name, p.code, p.brandName].join(' ')).includes(term));
     if (!items.length) { list.innerHTML = `<li class="empty-li">No products match “${esc(searchTerm)}”.</li>`; return; }
     list.innerHTML = items.map((p) => {
       const l = logoById(p.logoId);
-      const sub = [p.code, p.mrp ? `${state.currency}${formatNum(p.mrp)}` : '', p.brandName, state.qtyMode === 'count' ? `${num(p.copies, state.defaultCopies)} copies` : '']
-        .filter(Boolean).join(' · ');
+      const sub = [p.code, p.mrp ? `${state.currency}${formatNum(p.mrp)}` : '', p.brandName].filter(Boolean).join(' · ');
       const isCur = p.id === state.current;
       return `<li data-id="${p.id}"${isCur ? ' aria-current="true"' : ''}>
         <button type="button" class="sel" aria-pressed="${isCur}">
           <span class="thumb${l ? '' : ' none'}">${l ? `<img src="${l.src}" alt="">` : 'no logo'}</span>
           <span class="meta"><b>${esc(p.name || 'Untitled product')}</b><small>${esc(sub) || '&nbsp;'}</small></span>
         </button>
+        <label class="qty-cell" title="Number of stickers for this product">
+          <span class="sr-only">Quantity of ${esc(p.name || 'this product')}</span>
+          <input type="number" class="qty-in" min="0" max="2000" step="1" inputmode="numeric" value="${copiesOf(p)}" data-id="${p.id}" />
+          <span class="qty-x" aria-hidden="true">pcs</span>
+        </label>
         <span class="acts">
           <button type="button" class="icon-btn dup" aria-label="Duplicate ${esc(p.name || 'product')}" title="Duplicate">⧉</button>
           <button type="button" class="icon-btn del" aria-label="Delete ${esc(p.name || 'product')}" title="Delete">×</button>
@@ -656,7 +635,7 @@
   function selectProduct(id, focusForm = false) {
     if (!state.products.some((p) => p.id === id)) return;
     state.current = id;
-    syncProductForm(); renderProductList(); renderPaletteUI(); schedule();
+    syncProductForm(); renderProductList(); schedule();
     const li = $(`#product-list li[data-id="${id}"]`);
     if (li) li.scrollIntoView({ block: 'nearest' });
     if (focusForm) $('#f-name').focus();
@@ -665,33 +644,36 @@
   // ---------------------------------------------------------------- logo library + per-product picker
   function renderLogoLib() {
     const lib = $('#logo-lib');
-    $('#logo-count').textContent = state.logos.length ? `(${state.logos.length})` : '';
-    lib.innerHTML = state.logos.map((l) => `
-      <li data-id="${l.id}">
+    const logos = allLogos();
+    $('#logo-count').textContent = logos.length ? `(${logos.length})` : '';
+    lib.innerHTML = logos.map((l) => `
+      <li data-id="${l.id}"${l.builtin ? ' class="builtin"' : ''}>
         <span class="thumb"><img src="${l.src}" alt=""></span>
         <label class="sr-only" for="ln-${l.id}">Brand name for this logo</label>
-        <input id="ln-${l.id}" type="text" value="${esc(l.name)}" data-id="${l.id}" maxlength="60" />
+        <input id="ln-${l.id}" type="text" value="${esc(l.name)}" data-id="${l.id}" maxlength="60"${l.builtin ? ' readonly title="Built-in logo"' : ''} />
         <span class="uses">${logoUses(l.id)} used</span>
-        <button type="button" class="icon-btn" data-del="${l.id}" aria-label="Remove ${esc(l.name)} logo" title="Remove">×</button>
+        ${l.builtin
+          ? '<span class="builtin-tag" title="Always available, no upload needed">Built in</span>'
+          : `<button type="button" class="icon-btn" data-del="${l.id}" aria-label="Remove ${esc(l.name)} logo" title="Remove">×</button>`}
       </li>`).join('');
-    $('#automatch-row').classList.toggle('hidden', !state.logos.length);
+    $('#automatch-row').classList.toggle('hidden', !logos.length);
   }
 
   function renderLogoPicker() {
     const p = cur();
     const pick = $('#logo-pick');
     const on = state.fields.brand.on;
-    if (!state.logos.length) {
+    if (!allLogos().length) {
       pick.innerHTML = `<p class="empty">No brand logos yet. <button type="button" class="link" id="goto-logos"${on ? '' : ' disabled'}>Upload logos</button></p>`;
     } else {
       const opt = (id, label, img) => `
         <label><input type="radio" name="logo-choice" value="${id}" ${p.logoId === (id || null) ? 'checked' : ''} ${on ? '' : 'disabled'} />
           <span class="lp"><span class="im">${img ? `<img src="${img}" alt="">` : '—'}</span><span class="nm">${esc(label)}</span></span></label>`;
-      pick.innerHTML = opt('', 'No logo', null) + state.logos.map((l) => opt(l.id, l.name, l.src)).join('');
+      pick.innerHTML = opt('', 'No logo', null) + allLogos().map((l) => opt(l.id, l.name, l.src)).join('');
     }
     const note = $('#brand-match-note');
     const l = logoById(p.logoId);
-    if (!p.brandName.trim() || !state.logos.length) { note.textContent = ''; note.className = 'match-note'; }
+    if (!p.brandName.trim() || !allLogos().length) { note.textContent = ''; note.className = 'match-note'; }
     else if (p.logoManual) { note.textContent = l ? `Logo chosen by hand: ${l.name}` : 'No logo chosen'; note.className = 'match-note'; }
     else if (l) { note.textContent = `✓ Logo matched automatically: ${l.name}`; note.className = 'match-note ok'; }
     else { note.textContent = `No logo named like “${p.brandName.trim()}”. Rename a logo below or pick one.`; note.className = 'match-note warn'; }
@@ -709,7 +691,7 @@
       } catch { /* skip unreadable */ }
     }
     const matched = autoMatchAll();
-    renderLogoLib(); renderLogoPicker(); renderProductList(); renderPaletteUI(); schedule();
+    renderLogoLib(); renderLogoPicker(); renderProductList(); schedule();
     const msg = `Added ${added} logo${added === 1 ? '' : 's'}. ${matched} of ${state.products.length} products have a logo.`;
     $('#automatch-status').textContent = msg;
     announce(msg);
@@ -790,43 +772,20 @@
     }
   }
 
-  // ---------------------------------------------------------------- colours UI
-  let applyTarget = 'bg';
-  let companyPalette = [];
-  const paletteFor = (src) => {
-    if (src === 'company') return companyPalette;
-    const l = logoById(cur().logoId);
-    return l ? l.palette || [] : [];
-  };
-  function renderPaletteUI() {
-    const avail = ['company', 'brand'].filter((k) => paletteFor(k).length);
-    const src = avail.includes(state.paletteSource) ? state.paletteSource : avail[0] || 'company';
-    $('#palette-source-wrap').classList.toggle('hidden', avail.length < 2);
-    $$('#palette-source button').forEach((b) => { const on = b.dataset.src === src; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-    const pal = paletteFor(src);
-    $('#logo-colors-wrap').classList.toggle('hidden', !pal.length);
-    $('#palette-hint').textContent = 'One colour theme is used for all stickers. Themes below are generated from the logo colours.';
-    $('#logo-colors').innerHTML = pal.map((p) =>
-      `<button type="button" class="swatch" style="background:${p.hex}" data-hex="${p.hex}" aria-label="Colour ${p.hex}" title="${p.hex} · ${(p.share * 100).toFixed(0)}% of logo"><small>${p.hex}</small></button>`).join('');
-    $('#themes').innerHTML = buildThemes(pal).map((t) => `
-      <button type="button" class="theme" data-theme='${JSON.stringify(t)}' aria-label="${t.name} theme" title="${t.name}: background ${t.bg}, text ${t.text}, accent ${t.accent}">
-        <div class="chip" style="background:${t.bg}" aria-hidden="true">
-          <div class="top" style="color:${t.text}">Aa</div>
-          <div class="band" style="background:${t.accent};color:${bestText(t.accent)}">MRP</div>
-        </div>
-        <div class="name"><span>${t.name}</span></div>
-      </button>`).join('');
-    syncPickers();
+  // ---------------------------------------------------------------- sticker colours
+  // Fixed: white background, black text. The accent (MRP band, divider, border) comes from the
+  // sticker's own brand logo; stickers without a brand logo use the Yash red.
+  const STICKER_BG = '#ffffff', STICKER_TEXT = '#111111', DEFAULT_ACCENT = '#c2272d';
+  /** The logo's most-used real colour (not white, grey or black), else its darkest colour,
+      darkened only if needed to keep 3:1 contrast with the white sticker (WCAG level for large bold text). The MRP text on the band picks black or white, whichever reads better. */
+  function accentFromLogo(logo) {
+    const pal = (logo && logo.palette) || [];
+    const pick = pal.find((c) => !isNeutral(c.hex)) || pal.find((c) => lum(c.hex) < 0.5);
+    return pick ? towardContrast(pick.hex, STICKER_BG, 3) : DEFAULT_ACCENT;
   }
-  function syncPickers() {
-    $('#c-bg').value = state.theme.bg;
-    $('#c-text').value = state.theme.text;
-    $('#c-accent').value = state.theme.accent;
-    $$('#themes .theme').forEach((el) => {
-      const t = JSON.parse(el.dataset.theme);
-      const on = t.bg === state.theme.bg && t.text === state.theme.text && t.accent === state.theme.accent;
-      el.classList.toggle('active', on); el.setAttribute('aria-pressed', on);
-    });
+  function themeFor(p) {
+    const logo = state.fields.brand.on ? logoById(p.logoId) : null;
+    return { bg: STICKER_BG, text: STICKER_TEXT, accent: logo ? accentFromLogo(logo) : DEFAULT_ACCENT };
   }
 
   // ---------------------------------------------------------------- form sync
@@ -834,7 +793,10 @@
     const p = cur();
     for (const k of TEXT_KEYS) { const el = $(`#f-${k}`); if (document.activeElement !== el) el.value = p[k] ?? ''; }
     const bn = $('#f-brandname'); if (document.activeElement !== bn) bn.value = p.brandName || '';
-    $('#p-copies').value = num(p.copies, state.defaultCopies);
+    $('#p-copies').value = copiesOf(p);
+    const per = computeLayout().n;
+    $('#fill-page').textContent = `Fill a page (${per})`;
+    $('#fill-page').disabled = !per;
     const i = state.products.indexOf(p);
     $('#pager-label').textContent = `${i + 1} of ${state.products.length}`;
     $('#prev-product').disabled = i <= 0;
@@ -855,17 +817,14 @@
     $('#f-tax').checked = state.taxNote;
     const s = state.sticker;
     $('#s-w').value = s.w; $('#s-h').value = s.h; $('#s-r').value = s.r; $('#s-gap').value = s.gap; $('#s-margin').value = s.margin;
-    $('#s-qtymode').value = state.qtyMode;
     $('#s-copies').value = state.defaultCopies;
-    $('#default-copies').classList.toggle('hidden', state.qtyMode !== 'count');
-    $('#copies-row').classList.toggle('hidden', state.qtyMode !== 'count');
     $('#s-border').checked = state.border;
     $('#s-cut').checked = state.cutLines;
     $('#s-rotate').checked = state.allowRotate;
     syncProductForm();
   }
 
-  function refreshAll() { syncForm(); renderProductList(); renderLogoLib(); renderPaletteUI(); schedule(); }
+  function refreshAll() { syncForm(); renderProductList(); renderLogoLib(); schedule(); }
 
   // ---------------------------------------------------------------- spreadsheet import
   const IMPORT_FIELDS = [
@@ -880,11 +839,14 @@
   ];
   const BD_HINT = /breakdown|subtotal|calculation|base|gst|cgst|sgst|igst|tax|cess|freight|transport|labou?r|charges?|part\d*|component/;
 
+  // sheetIdx is a sheet number, or 'all' to import every product sheet at once
   const imp = { sheets: [], sheetIdx: 0, headerRow: 0, map: {}, bdCols: [], source: '' };
+  const MIN_HEADER_SCORE = 3; // a sheet needs at least one clearly recognised heading to count as a product sheet
 
   function openImport() {
     $('#imp-step1').hidden = false; $('#imp-step2').hidden = true;
     $('#imp-error').textContent = ''; $('#imp-go').disabled = true; $('#imp-go').textContent = 'Import';
+    $('#imp-default-qty').value = state.defaultCopies;
     $('#import-dlg').showModal();
   }
   function closeImport() { $('#import-dlg').close(); }
@@ -898,19 +860,23 @@
       $('#imp-error').textContent = e && e.message && e.message !== 'not-zip' ? e.message : 'Could not read this file. Use .xlsx, .csv or .ods.';
     }
   }
+  const productSheets = () => imp.sheets.map((sh, i) => ({ sh, i })).filter(({ sh }) => detectHeader(sh.rows).score >= MIN_HEADER_SCORE);
   function startMapping(sheets, source) {
     sheets = sheets.filter((s) => s.rows.some((r) => r.some((c) => String(c).trim() !== '')));
     if (!sheets.length) { $('#imp-error').textContent = 'The file has no data.'; return; }
     imp.sheets = sheets; imp.source = source;
+    const prodSheets = productSheets();
+    const allOption = prodSheets.length > 1;
     // pick the sheet with the most recognisable headings
     let bestI = 0, bestScore = -1;
     sheets.forEach((s, i) => { const h = detectHeader(s.rows); if (h.score > bestScore) { bestScore = h.score; bestI = i; } });
-    chooseSheet(bestI);
+    $('#imp-sheet').innerHTML =
+      (allOption ? `<option value="all">All ${prodSheets.length} sheets — brand from each sheet’s name</option>` : '') +
+      sheets.map((s, i) => `<option value="${i}">${esc(s.name)} (${s.rows.length} rows)</option>`).join('');
+    chooseSheet(allOption ? 'all' : bestI);
     $('#imp-step1').hidden = true; $('#imp-step2').hidden = false;
     $('#imp-source').textContent = `From: ${source}`;
     $('#imp-sheet-wrap').classList.toggle('hidden', sheets.length < 2);
-    $('#imp-sheet').innerHTML = sheets.map((s, i) => `<option value="${i}">${esc(s.name)} (${s.rows.length} rows)</option>`).join('');
-    $('#imp-sheet').value = String(imp.sheetIdx);
     $('#imp-go').focus();
   }
   function headerScore(cells) {
@@ -935,22 +901,26 @@
   }
   function chooseSheet(i) {
     imp.sheetIdx = i;
-    const rows = imp.sheets[i].rows;
-    imp.headerRow = detectHeader(rows).row;
-    autoMap();
-    renderMapping();
+    $('#imp-sheet').value = String(i);
+    const all = i === 'all';
+    $('#imp-header-wrap').classList.toggle('hidden', all);
+    $('#imp-map-wrap').hidden = all;
+    $('#imp-all-note').hidden = !all;
+    if (!all) {
+      imp.headerRow = detectHeader(imp.sheets[i].rows).row;
+      Object.assign(imp, autoMapFor(imp.sheets[i].rows, imp.headerRow));
+      renderMapping();
+    } else renderImportPreview();
   }
-  function headers() {
-    const rows = imp.sheets[imp.sheetIdx].rows;
-    const hdr = rows[imp.headerRow] || [];
+  function headersOf(rows, hr) {
+    const hdr = rows[hr] || [];
     const width = Math.max(...rows.map((r) => r.length), 0);
     return Array.from({ length: width }, (_, i) => String(hdr[i] ?? '').trim() || `Column ${String.fromCharCode(65 + (i % 26))}${i >= 26 ? Math.floor(i / 26) : ''}`);
   }
-  function dataRows() {
-    return imp.sheets[imp.sheetIdx].rows.slice(imp.headerRow + 1).filter((r) => r.some((c) => String(c).trim() !== ''));
-  }
-  function autoMap() {
-    const hs = headers().map(norm);
+  const headers = () => headersOf(imp.sheets[imp.sheetIdx].rows, imp.headerRow);
+  /** Best column for each field, plus likely price-breakdown columns. */
+  function autoMapFor(rows, hr) {
+    const hs = headersOf(rows, hr).map(norm);
     const cands = [];
     IMPORT_FIELDS.forEach(([key, , syn]) => hs.forEach((h, ci) => {
       if (!h) return;
@@ -960,10 +930,11 @@
       if (s > 0) cands.push({ key, ci, s });
     }));
     cands.sort((a, b) => b.s - a.s);
-    imp.map = {};
+    const map = {};
     const usedCols = new Set();
-    for (const c of cands) if (!(c.key in imp.map) && !usedCols.has(c.ci)) { imp.map[c.key] = c.ci; usedCols.add(c.ci); }
-    imp.bdCols = hs.map((h, i) => i).filter((i) => !usedCols.has(i) && BD_HINT.test(hs[i]));
+    for (const c of cands) if (!(c.key in map) && !usedCols.has(c.ci)) { map[c.key] = c.ci; usedCols.add(c.ci); }
+    const bdCols = hs.map((h, i) => i).filter((i) => !usedCols.has(i) && BD_HINT.test(hs[i]));
+    return { map, bdCols };
   }
   function renderMapping() {
     const hs = headers();
@@ -980,13 +951,19 @@
       : '<span class="none">No other columns.</span>';
     renderImportPreview();
   }
-  function rowsToProducts() {
-    const m = imp.map;
-    const get = (row, key) => (m[key] === undefined ? '' : row[m[key]] ?? '');
+  /** A logo that a sheet's tab name or the file name points to (e.g. a tab called "Grohe"). */
+  function brandFromNames(sheetName) {
+    const fromSheet = matchLogo(sheetName);
+    if (fromSheet) return fromSheet;
+    return matchLogo(imp.source.replace(/\.[^.]+$/, ''));
+  }
+  function productsFrom(sheet, hr, map, bdCols) {
+    const get = (row, key) => (map[key] === undefined ? '' : row[map[key]] ?? '');
     const str = (v) => String(v ?? '').trim();
-    return dataRows().map((row) => {
+    const nameLogo = brandFromNames(sheet.name);
+    return sheet.rows.slice(hr + 1).filter((r) => r.some((c) => String(c).trim() !== '')).map((row) => {
       const bd = [];
-      for (const ci of imp.bdCols) {
+      for (const ci of bdCols) {
         const cell = row[ci];
         if (cell === undefined || String(cell).trim() === '') continue;
         if (typeof cell === 'string' && cell.includes('+')) cell.split('+').map(parseNum).filter(Number.isFinite).forEach((n) => bd.push(String(n)));
@@ -999,48 +976,65 @@
         code: str(get(row, 'code')), size: str(get(row, 'size')), surface: str(get(row, 'surface')), color: str(get(row, 'color')),
         brandName: str(get(row, 'brand')),
         breakdown: bd,
-        copies: Number.isFinite(qty) && qty > 0 ? qty : null,
+        copies: Number.isFinite(qty) && qty >= 0 ? Math.min(qty, 2000) : importDefaultQty(),
       });
+      // a Brand cell wins; otherwise the sheet's tab name (or the file name) can name the brand
+      if (!p.brandName && nameLogo) { p.brandName = nameLogo.name; p.brandFrom = 'sheet'; }
       const l = matchLogo(p.brandName);
       if (l) p.logoId = l.id;
+      p.sheet = sheet.name;
       return p;
     }).filter((p) => p.name || p.code || p.mrp);
   }
+  function rowsToProducts() {
+    if (imp.sheetIdx === 'all') {
+      return productSheets().flatMap(({ sh }) => {
+        const hr = detectHeader(sh.rows).row;
+        const { map, bdCols } = autoMapFor(sh.rows, hr);
+        return productsFrom(sh, hr, map, bdCols);
+      });
+    }
+    return productsFrom(imp.sheets[imp.sheetIdx], imp.headerRow, imp.map, imp.bdCols);
+  }
+  const stripImportOnly = (p) => { const q = { ...p }; delete q.sheet; delete q.brandFrom; return q; };
   function renderImportPreview() {
     const prods = rowsToProducts();
+    const all = imp.sheetIdx === 'all';
     $('#imp-preview-count').textContent = `— ${prods.length} product${prods.length === 1 ? '' : 's'} found`;
-    const showBrand = 'brand' in imp.map;
-    const head = ['Name', ...(showBrand ? ['Brand → logo'] : []), 'MRP', 'Breakdown', 'Code', 'Size', 'Surface', 'Color', 'Qty'];
-    const rows = prods.slice(0, 50).map((p) => {
+    const showBrand = prods.some((p) => p.brandName);
+    const head = [...(all ? ['Sheet'] : []), 'Name', ...(showBrand ? ['Brand → logo'] : []), 'MRP', 'Breakdown', 'Code', 'Size', 'Surface', 'Color', 'Qty'];
+    const rows = prods.slice(0, 80).map((p) => {
       const l = logoById(p.logoId);
+      const from = p.brandFrom === 'sheet' ? ' <span class="from-sheet">(from sheet name)</span>' : '';
       const brandCell = showBrand
-        ? `<td>${esc(p.brandName)}${p.brandName ? (l ? ` → <img src="${l.src}" alt="">${esc(l.name)}` : ' <span class="nomatch">(no logo)</span>') : ''}</td>` : '';
-      return `<tr><td>${esc(p.name)}</td>${brandCell}<td>${esc(p.mrp)}</td><td>${esc(p.breakdown.join(' + '))}</td><td>${esc(p.code)}</td><td>${esc(p.size)}</td><td>${esc(p.surface)}</td><td>${esc(p.color)}</td><td>${p.copies ?? ''}</td></tr>`;
+        ? `<td>${esc(p.brandName)}${from}${p.brandName ? (l ? ` → <img src="${l.src}" alt="">${esc(l.name)}` : ' <span class="nomatch">(no logo)</span>') : ''}</td>` : '';
+      return `<tr>${all ? `<td>${esc(p.sheet)}</td>` : ''}<td>${esc(p.name)}</td>${brandCell}<td>${esc(p.mrp)}</td><td>${esc(p.breakdown.join(' + '))}</td><td>${esc(p.code)}</td><td>${esc(p.size)}</td><td>${esc(p.surface)}</td><td>${esc(p.color)}</td><td>${p.copies ?? ''}</td></tr>`;
     }).join('');
     $('#imp-preview').innerHTML = `<thead><tr>${head.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows || `<tr><td colspan="${head.length}">No rows with a name, code or MRP. Check the heading row and column choices.</td></tr>`}</tbody>`;
+    const total = prods.reduce((a, p) => a + copiesOf(p), 0);
+    $('#imp-qty-hint').textContent = all
+      ? `Sheets with a quantity column use it; other rows get this many. ${total} stickers in total.`
+      : 'qty' in imp.map
+        ? `Using the “${headers()[imp.map.qty]}” column. ${total} stickers in total.`
+        : `No quantity column chosen, so every product gets this many. ${total} stickers in total.`;
     const go = $('#imp-go');
     go.disabled = !prods.length;
     go.textContent = prods.length ? `Import ${prods.length} product${prods.length === 1 ? '' : 's'}` : 'Import';
   }
   function doImport() {
-    const prods = rowsToProducts();
+    const prods = rowsToProducts().map(stripImportOnly);
     if (!prods.length) return;
     const mode = $('input[name="imp-mode"]:checked').value;
     state.products = mode === 'append' ? state.products.concat(prods) : prods;
-    // a sheet with a Qty column only makes sense with per-product copies
-    if (imp.map.qty !== undefined && state.qtyMode === 'fill') state.qtyMode = 'count';
-    // print fields that the sheet actually has
-    for (const [key] of IMPORT_FIELDS) {
-      if (key === 'qty') continue;
-      const fk = key;
-      if (state.fields[fk] && imp.map[key] !== undefined && prods.some((p) => (fk === 'brand' ? p.brandName : p[fk]))) state.fields[fk].on = true;
-    }
-    if (imp.bdCols.length && prods.some((p) => p.breakdown.length)) state.fields.breakdown.on = true;
+    // print the fields the sheet actually filled in
+    for (const k of TEXT_KEYS) if (prods.some((p) => String(p[k] ?? '').trim())) state.fields[k].on = true;
+    if (prods.some((p) => p.logoId)) state.fields.brand.on = true;
+    if (prods.some((p) => p.breakdown.length)) state.fields.breakdown.on = true;
     state.current = prods[0].id;
     closeImport();
     refreshAll();
     const withLogo = prods.filter((p) => p.logoId).length;
-    const msg = `Imported ${prods.length} product${prods.length === 1 ? '' : 's'}.` + ('brand' in imp.map ? ` ${withLogo} matched to a logo.` : '');
+    const msg = `Imported ${prods.length} product${prods.length === 1 ? '' : 's'}. ${withLogo} matched to a logo.`;
     $('#automatch-status').textContent = msg;
     announce(msg);
   }
@@ -1069,23 +1063,34 @@
       const p = cur();
       p.brandName = e.target.value;
       if (!p.logoManual) { const l = matchLogo(p.brandName); p.logoId = l ? l.id : null; }
-      renderLogoPicker(); renderPaletteUI(); schedule(); renderProductListSoon();
+      renderLogoPicker(); schedule(); renderProductListSoon();
     });
     $('#logo-pick').addEventListener('change', (e) => {
       if (e.target.name !== 'logo-choice') return;
       const p = cur();
       p.logoId = e.target.value || null;
       p.logoManual = true;
-      renderLogoPicker(); renderLogoLib(); renderProductList(); renderPaletteUI(); schedule();
+      renderLogoPicker(); renderLogoLib(); renderProductList(); schedule();
     });
     $('#logo-pick').addEventListener('click', (e) => {
       if (e.target.id === 'goto-logos') { $('#logos-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#logo-files').focus(); }
     });
-    $('#p-copies').addEventListener('input', (e) => { const v = Math.floor(num(e.target.value, NaN)); if (v >= 1) { cur().copies = Math.min(2000, v); schedule(); renderProductListSoon(); } });
+    $('#p-copies').addEventListener('input', (e) => { const v = Math.floor(num(e.target.value, NaN)); if (v >= 0) setCopies(cur(), v); });
+    $('#fill-page').addEventListener('click', () => {
+      const per = computeLayout().n; if (!per) return;
+      setCopies(cur(), per); $('#p-copies').value = per; announce(`${cur().name || 'Product'}: ${per} stickers, one full page`);
+    });
+    $('#product-list').addEventListener('input', (e) => {
+      if (!e.target.matches('.qty-in')) return;
+      const v = Math.floor(num(e.target.value, NaN));
+      const p = state.products.find((x) => x.id === e.target.dataset.id);
+      if (p && v >= 0) setCopies(p, v, e.target);
+    });
 
     // products list
     $('#product-list').addEventListener('click', (e) => {
       const li = e.target.closest('li[data-id]'); if (!li) return;
+      if (e.target.closest('.qty-cell')) return;
       const id = li.dataset.id;
       if (e.target.closest('.dup')) {
         const src = state.products.find((p) => p.id === id);
@@ -1104,7 +1109,7 @@
     });
     $('#product-search').addEventListener('input', (e) => { searchTerm = e.target.value; renderProductList(); });
     $('#btn-add-product').addEventListener('click', () => {
-      const p = newProduct();
+      const p = newProduct({ copies: state.defaultCopies });
       state.products.push(p);
       selectProduct(p.id, true); announce('New product added');
     });
@@ -1120,7 +1125,7 @@
     ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, () => dz.classList.remove('drag')));
     dz.addEventListener('drop', (e) => { e.preventDefault(); addLogoFiles(e.dataTransfer.files); });
     $('#logo-lib').addEventListener('input', (e) => {
-      const l = logoById(e.target.dataset.id); if (!l) return;
+      const l = logoById(e.target.dataset.id); if (!l || l.builtin) return;
       l.name = e.target.value;
       autoMatchAll(); renderLogoPicker(); renderProductList(); schedule();
       renderLogoUsesSoon();
@@ -1133,13 +1138,13 @@
       state.logos = state.logos.filter((x) => x.id !== id);
       state.products.forEach((p) => { if (p.logoId === id) { p.logoId = null; p.logoManual = false; } });
       autoMatchAll();
-      renderLogoLib(); renderLogoPicker(); renderProductList(); renderPaletteUI(); schedule();
+      renderLogoLib(); renderLogoPicker(); renderProductList(); schedule();
       announce('Logo removed');
     });
     $('#btn-automatch').addEventListener('click', () => {
       state.products.forEach((p) => { p.logoManual = false; });
       const matched = autoMatchAll();
-      renderLogoLib(); renderLogoPicker(); renderProductList(); renderPaletteUI(); schedule();
+      renderLogoLib(); renderLogoPicker(); renderProductList(); schedule();
       const withBrand = state.products.filter((p) => p.brandName.trim()).length;
       const msg = `${matched} of ${state.products.length} products matched to a logo` + (withBrand < state.products.length ? ` (${state.products.length - withBrand} have no brand name).` : '.');
       $('#automatch-status').textContent = msg; announce(msg);
@@ -1175,11 +1180,11 @@
       el.addEventListener('input', () => { const v = num(el.value, NaN); if (Number.isFinite(v)) { state.sticker[key] = clamp(v, lo, hi); schedule(); } });
       el.addEventListener('change', () => { el.value = state.sticker[key]; });
     }
-    $('#s-qtymode').addEventListener('change', (e) => { state.qtyMode = e.target.value; syncForm(); renderProductList(); schedule(); });
-    $('#s-copies').addEventListener('input', (e) => { const v = Math.floor(num(e.target.value, NaN)); if (v >= 1) { state.defaultCopies = Math.min(2000, v); syncProductForm(); renderProductList(); schedule(); } });
+    $('#s-copies').addEventListener('input', (e) => { const v = Math.floor(num(e.target.value, NaN)); if (v >= 1) { state.defaultCopies = Math.min(2000, v); save(); } });
     $('#copies-all').addEventListener('click', () => {
+      if (!confirm(`Set every product to ${state.defaultCopies} sticker${state.defaultCopies === 1 ? '' : 's'}?`)) return;
       state.products.forEach((p) => { p.copies = state.defaultCopies; });
-      syncProductForm(); renderProductList(); schedule(); announce(`All products set to ${state.defaultCopies} copies`);
+      syncProductForm(); renderProductList(); schedule(); announce(`All products set to ${state.defaultCopies}`);
     });
     $('#s-border').addEventListener('change', (e) => { state.border = e.target.checked; schedule(); });
     $('#s-cut').addEventListener('change', (e) => { state.cutLines = e.target.checked; schedule(); });
@@ -1188,24 +1193,6 @@
       const [w, h] = b.dataset.preset.split('x').map(Number);
       state.sticker.w = w; state.sticker.h = h; syncForm(); schedule();
     }));
-
-    // colours
-    $$('#palette-source button').forEach((b) => b.addEventListener('click', () => { state.paletteSource = b.dataset.src; renderPaletteUI(); save(); }));
-    $$('#apply-target button').forEach((b) => b.addEventListener('click', () => {
-      applyTarget = b.dataset.target;
-      $$('#apply-target button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
-    }));
-    $('#logo-colors').addEventListener('click', (e) => {
-      const sw = e.target.closest('.swatch'); if (!sw) return;
-      state.theme[applyTarget] = sw.dataset.hex; syncPickers(); schedule();
-    });
-    $('#themes').addEventListener('click', (e) => {
-      const el = e.target.closest('.theme'); if (!el) return;
-      const t = JSON.parse(el.dataset.theme);
-      state.theme = { bg: t.bg, text: t.text, accent: t.accent }; syncPickers(); schedule();
-    });
-    [['#c-bg', 'bg'], ['#c-text', 'text'], ['#c-accent', 'accent']].forEach(([id, key]) =>
-      $(id).addEventListener('input', (e) => { state.theme[key] = e.target.value; syncPickers(); schedule(); }));
 
     // import dialog
     $('#btn-import').addEventListener('click', openImport);
@@ -1223,8 +1210,8 @@
       if (!t.trim()) { $('#imp-error').textContent = 'Paste some cells first.'; return; }
       startMapping(window.Sheets.parseText(t), 'pasted cells');
     });
-    $('#imp-sheet').addEventListener('change', (e) => chooseSheet(+e.target.value));
-    $('#imp-header').addEventListener('change', (e) => { imp.headerRow = +e.target.value; autoMap(); renderMapping(); });
+    $('#imp-sheet').addEventListener('change', (e) => chooseSheet(e.target.value === 'all' ? 'all' : +e.target.value));
+    $('#imp-header').addEventListener('change', (e) => { imp.headerRow = +e.target.value; Object.assign(imp, autoMapFor(imp.sheets[imp.sheetIdx].rows, imp.headerRow)); renderMapping(); });
     $('#imp-map').addEventListener('change', (e) => {
       const key = e.target.dataset.key; if (!key) return;
       const v = e.target.value;
@@ -1244,6 +1231,7 @@
       renderImportPreview();
     });
     $('#imp-go').addEventListener('click', doImport);
+    $('#imp-default-qty').addEventListener('input', renderImportPreview);
 
     // actions
     $('#btn-print').addEventListener('click', () => window.print());
@@ -1379,12 +1367,13 @@
   // ---------------------------------------------------------------- boot
   (async () => {
     state = await loadState();
+    await Promise.all(BUILTIN.map((l) => new Promise((res) => {
+      const img = new Image();
+      img.onload = () => { l.palette = extractPalette(img); res(); };
+      img.onerror = res;
+      img.src = l.src;
+    })));
     bind();
     refreshAll();
-    if (COMPANY) {
-      const img = new Image();
-      img.onload = () => { companyPalette = extractPalette(img); renderPaletteUI(); };
-      img.src = COMPANY.src;
-    }
   })();
 })();
