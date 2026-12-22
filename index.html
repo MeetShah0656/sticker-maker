@@ -8,6 +8,8 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <a class="skip-link" href="#form-panel">Skip to sticker form</a>
+
   <header class="topbar">
     <div class="brand-mark">
       <img class="app-logo" src="assets/yash-logo.png" alt="Yash Marble &amp; Sanitary" />
@@ -15,24 +17,61 @@
       <span class="sub">Product stickers, packed on A4</span>
     </div>
     <div class="actions">
-      <button id="btn-reset" class="ghost" title="Reset everything to defaults">Reset</button>
-      <button id="btn-svg" class="ghost">Download SVG</button>
-      <button id="btn-png" class="ghost">Download PNG (300 dpi)</button>
-      <button id="btn-print" class="primary">Print / Save PDF</button>
+      <button type="button" id="btn-reset" class="ghost">Reset</button>
+      <button type="button" id="btn-svg" class="ghost">Download SVG</button>
+      <button type="button" id="btn-png" class="ghost">Download PNG</button>
+      <button type="button" id="btn-a4pdf" class="ghost">Download A4 PDF</button>
+      <button type="button" id="btn-print" class="primary">Print</button>
     </div>
   </header>
 
+  <!-- screen-reader announcements -->
+  <div id="sr-status" class="sr-only" role="status" aria-live="polite"></div>
+  <!-- shared SVG definitions (logos + one sticker per product), referenced by every preview -->
+  <svg id="defs-svg" class="defs-svg" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><defs id="defs"></defs></svg>
+
   <main class="layout">
     <!-- ============ LEFT: FORM ============ -->
-    <aside class="panel" id="form-panel">
-      <section class="card">
+    <aside class="panel" id="form-panel" tabindex="-1" aria-label="Sticker settings">
+
+      <!-- Products -->
+      <section class="card" aria-labelledby="products-title">
+        <div class="card-head row-between">
+          <h2 id="products-title">Products <span class="count" id="product-count"></span></h2>
+        </div>
+        <div class="btn-row">
+          <button type="button" id="btn-import" class="primary small">Import spreadsheet</button>
+          <button type="button" id="btn-add-product" class="ghost small">+ New product</button>
+          <button type="button" id="btn-template" class="link">Download template</button>
+        </div>
+        <div class="search-wrap" id="product-search-wrap">
+          <label for="product-search" class="sr-only">Search products</label>
+          <input type="search" id="product-search" placeholder="Search products…" />
+        </div>
+        <ul class="product-list" id="product-list" aria-label="Products"></ul>
+      </section>
+
+      <!-- Sticker details for the selected product -->
+      <section class="card" aria-labelledby="details-title">
         <div class="card-head">
-          <h2>Sticker details</h2>
-          <p class="hint">Tick a field to unlock it and print it on the sticker.</p>
+          <div class="row-between">
+            <h2 id="details-title">Sticker details</h2>
+            <div class="pager" aria-label="Choose product">
+              <button type="button" id="prev-product" class="icon-btn" aria-label="Previous product">‹</button>
+              <span id="pager-label" aria-live="polite"></span>
+              <button type="button" id="next-product" class="icon-btn" aria-label="Next product">›</button>
+            </div>
+          </div>
+          <p class="hint">Tick a field to print it on <strong>all</strong> stickers. The values below are for the selected product.</p>
+        </div>
+
+        <div class="copies-row" id="copies-row">
+          <label for="p-copies">Copies of this product</label>
+          <input type="number" id="p-copies" min="1" max="2000" step="1" />
         </div>
 
         <div class="field" data-field="name">
-          <input type="checkbox" class="enable" id="en-name" aria-label="Enable Name" />
+          <input type="checkbox" class="enable" id="en-name" aria-label="Print Name on stickers" />
           <div class="field-body">
             <label for="f-name">Name</label>
             <input type="text" id="f-name" placeholder="Product name" maxlength="80" />
@@ -41,23 +80,18 @@
         </div>
 
         <div class="field" data-field="brand">
-          <input type="checkbox" class="enable" id="en-brand" aria-label="Enable Brand logo" />
+          <input type="checkbox" class="enable" id="en-brand" aria-label="Print Brand logo on stickers" />
           <div class="field-body">
-            <label for="f-brand">Brand logo <span class="muted">· top right</span></label>
-            <div class="logo-input">
-              <div class="logo-thumb" id="brand-thumb"><span>No logo</span></div>
-              <div class="logo-btns">
-                <label class="file-btn" for="f-brand">Upload logo</label>
-                <input type="file" id="f-brand" accept="image/*" hidden />
-                <button type="button" class="link" id="brand-remove">Remove</button>
-              </div>
-            </div>
+            <label for="f-brandname">Brand <span class="muted">· logo prints top right</span></label>
+            <input type="text" id="f-brandname" placeholder="Brand name, e.g. Kajaria" maxlength="60" aria-describedby="brand-match-note" />
+            <p class="match-note" id="brand-match-note"></p>
+            <div class="logo-pick" id="logo-pick" role="radiogroup" aria-label="Brand logo for this product"></div>
           </div>
           <span class="lock" aria-hidden="true"></span>
         </div>
 
         <div class="field" data-field="mrp">
-          <input type="checkbox" class="enable" id="en-mrp" aria-label="Enable MRP" />
+          <input type="checkbox" class="enable" id="en-mrp" aria-label="Print MRP on stickers" />
           <div class="field-body">
             <label for="f-mrp">MRP</label>
             <div class="row">
@@ -85,10 +119,10 @@
         </div>
 
         <div class="field" data-field="breakdown">
-          <input type="checkbox" class="enable" id="en-breakdown" aria-label="Enable price breakdown" />
+          <input type="checkbox" class="enable" id="en-breakdown" aria-label="Print price breakdown on stickers" />
           <div class="field-body">
-            <label>Price breakdown <span class="muted">· shown faded under the MRP</span></label>
-            <div id="bd-list" class="bd-list"></div>
+            <label id="bd-label">Price breakdown <span class="muted">· shown faded under the MRP</span></label>
+            <div id="bd-list" class="bd-list" role="group" aria-labelledby="bd-label"></div>
             <div class="bd-foot">
               <button type="button" id="bd-add" class="small-btn">+ Add value</button>
               <span id="bd-sum" class="bd-sum"></span>
@@ -98,7 +132,7 @@
         </div>
 
         <div class="field" data-field="code">
-          <input type="checkbox" class="enable" id="en-code" aria-label="Enable Code" />
+          <input type="checkbox" class="enable" id="en-code" aria-label="Print Code on stickers" />
           <div class="field-body">
             <label for="f-code">Code</label>
             <input type="text" id="f-code" placeholder="e.g. SKU-1024" maxlength="40" />
@@ -107,7 +141,7 @@
         </div>
 
         <div class="field" data-field="size">
-          <input type="checkbox" class="enable" id="en-size" aria-label="Enable Size" />
+          <input type="checkbox" class="enable" id="en-size" aria-label="Print Size on stickers" />
           <div class="field-body">
             <label for="f-size">Size</label>
             <input type="text" id="f-size" placeholder="e.g. 600 x 1200 mm" maxlength="40" list="size-list" />
@@ -124,7 +158,7 @@
         </div>
 
         <div class="field" data-field="surface">
-          <input type="checkbox" class="enable" id="en-surface" aria-label="Enable Surface" />
+          <input type="checkbox" class="enable" id="en-surface" aria-label="Print Surface on stickers" />
           <div class="field-body">
             <label for="f-surface">Surface</label>
             <input type="text" id="f-surface" placeholder="e.g. Glossy" maxlength="40" list="surface-list" />
@@ -143,7 +177,7 @@
         </div>
 
         <div class="field" data-field="color">
-          <input type="checkbox" class="enable" id="en-color" aria-label="Enable Color" />
+          <input type="checkbox" class="enable" id="en-color" aria-label="Print Color on stickers" />
           <div class="field-body">
             <label for="f-color">Color</label>
             <input type="text" id="f-color" placeholder="e.g. Ivory" maxlength="40" />
@@ -152,25 +186,44 @@
         </div>
       </section>
 
-      <section class="card">
+      <!-- Logo library -->
+      <section class="card" aria-labelledby="logos-title" id="logos-card">
         <div class="card-head">
-          <h2>Sticker colors</h2>
+          <h2 id="logos-title">Brand logos <span class="count" id="logo-count"></span></h2>
+          <p class="hint">Upload all your brand logos here. Name each one as the brand appears in your sheet, and products are matched to it automatically.</p>
+        </div>
+        <label class="dropzone" id="logo-drop">
+          <input type="file" id="logo-files" accept="image/*" multiple class="visually-hidden-input" />
+          <span class="dz-title">Drop logo images here</span>
+          <span class="dz-sub">or <u>choose files</u>. You can select many at once.</span>
+        </label>
+        <ul class="logo-lib" id="logo-lib" aria-label="Uploaded logos"></ul>
+        <div class="btn-row" id="automatch-row">
+          <button type="button" id="btn-automatch" class="ghost small">Match logos to products by brand name</button>
+          <span class="bd-sum" id="automatch-status"></span>
+        </div>
+      </section>
+
+      <!-- Colours -->
+      <section class="card" aria-labelledby="colors-title">
+        <div class="card-head">
+          <h2 id="colors-title">Sticker colors</h2>
           <p class="hint" id="palette-hint"></p>
         </div>
 
         <div id="palette-source-wrap" class="hidden">
-          <div class="mini-label">Take colours from</div>
-          <div class="seg" id="palette-source" role="radiogroup">
+          <div class="mini-label" id="src-label">Take colours from</div>
+          <div class="seg" id="palette-source" role="group" aria-labelledby="src-label">
             <button type="button" data-src="company">Yash logo</button>
-            <button type="button" data-src="brand">Brand logo</button>
+            <button type="button" data-src="brand">This product’s brand logo</button>
           </div>
         </div>
         <div id="logo-colors-wrap" class="hidden">
-          <div class="mini-label">Colours found in the logo <span class="muted">— click one to apply to</span></div>
-          <div class="seg" id="apply-target" role="radiogroup">
-            <button type="button" data-target="bg" class="on">Background</button>
-            <button type="button" data-target="text">Text</button>
-            <button type="button" data-target="accent">Accent</button>
+          <div class="mini-label" id="apply-label">Colours found in the logo <span class="muted">— click one to apply to</span></div>
+          <div class="seg" id="apply-target" role="group" aria-labelledby="apply-label">
+            <button type="button" data-target="bg" class="on" aria-pressed="true">Background</button>
+            <button type="button" data-target="text" aria-pressed="false">Text</button>
+            <button type="button" data-target="accent" aria-pressed="false">Accent</button>
           </div>
           <div class="swatches" id="logo-colors"></div>
         </div>
@@ -187,9 +240,10 @@
         <div class="contrast" id="contrast"></div>
       </section>
 
-      <section class="card">
+      <!-- Setup -->
+      <section class="card" aria-labelledby="setup-title">
         <div class="card-head">
-          <h2>Sticker &amp; sheet setup</h2>
+          <h2 id="setup-title">Sticker &amp; sheet setup</h2>
           <p class="hint">All sizes in millimetres. Paper is A4 (210 × 297 mm).</p>
         </div>
         <div class="grid2">
@@ -199,14 +253,16 @@
           <label class="num">Gap between<input type="number" id="s-gap" min="0" max="20" step="0.5" /></label>
           <label class="num">Page margin<input type="number" id="s-margin" min="0" max="30" step="0.5" /></label>
           <label class="num">Quantity
-            <div class="qty">
-              <select id="s-qtymode">
-                <option value="fill">Fill page</option>
-                <option value="count">Exact</option>
-              </select>
-              <input type="number" id="s-copies" min="1" max="2000" step="1" />
-            </div>
+            <select id="s-qtymode">
+              <option value="fill">Full page per product</option>
+              <option value="count">Set copies per product</option>
+            </select>
           </label>
+        </div>
+        <div class="default-copies" id="default-copies">
+          <label for="s-copies">Default copies</label>
+          <input type="number" id="s-copies" min="1" max="2000" step="1" />
+          <button type="button" id="copies-all" class="small-btn">Apply to all products</button>
         </div>
         <div class="presets">
           <span class="mini-label">Presets</span>
@@ -223,20 +279,79 @@
     </aside>
 
     <!-- ============ RIGHT: PREVIEW ============ -->
-    <section class="preview">
+    <section class="preview" aria-label="Preview">
       <div class="stats" id="stats"></div>
       <div class="closeup">
         <div class="closeup-head">
-          <div class="mini-label">Single sticker</div>
-          <button type="button" id="btn-single-pdf" class="ghost small">Download PDF</button>
+          <div class="mini-label" id="single-label">Selected sticker</div>
+          <button type="button" id="btn-single-pdf" class="ghost small">Download this sticker as PDF</button>
         </div>
-        <div id="single"></div>
+        <div id="single" role="img" aria-labelledby="single-label"></div>
       </div>
+      <p class="pages-note" id="pages-note"></p>
       <div id="pages" class="pages"></div>
     </section>
   </main>
 
+  <!-- ============ IMPORT DIALOG ============ -->
+  <dialog id="import-dlg" aria-labelledby="imp-title">
+    <div class="dlg">
+      <div class="dlg-head">
+        <h2 id="imp-title">Import products from a spreadsheet</h2>
+        <button type="button" class="icon-btn" id="imp-close" aria-label="Close">×</button>
+      </div>
+
+      <div class="dlg-body">
+        <div id="imp-step1">
+          <label class="dropzone big" id="imp-drop">
+            <input type="file" id="imp-file" accept=".xlsx,.xlsm,.xltx,.csv,.tsv,.txt,.ods,.xls" class="visually-hidden-input" />
+            <span class="dz-title">Drop your spreadsheet here</span>
+            <span class="dz-sub">or <u>choose a file</u> — Excel (.xlsx), CSV or OpenDocument (.ods). From Google Sheets use File › Download.</span>
+          </label>
+          <details class="paste-box">
+            <summary>Or paste cells copied from Excel / Google Sheets</summary>
+            <label for="imp-paste" class="sr-only">Pasted cells</label>
+            <textarea id="imp-paste" rows="6" placeholder="Select the cells including the header row, copy, and paste here"></textarea>
+            <button type="button" id="imp-paste-go" class="ghost small">Use pasted cells</button>
+          </details>
+          <p class="hint">Columns are recognised by their headings, for example <em>Name, Brand, MRP, Breakdown, Code, Size, Surface, Color, Qty</em>. You can fix any of them on the next step.</p>
+          <p id="imp-error" class="error" role="alert"></p>
+        </div>
+
+        <div id="imp-step2" hidden>
+          <div class="row-between">
+            <p id="imp-source" class="imp-source"></p>
+            <button type="button" id="imp-back" class="link">Choose another file</button>
+          </div>
+          <div class="imp-grid">
+            <label class="num" id="imp-sheet-wrap">Sheet<select id="imp-sheet"></select></label>
+            <label class="num">Heading row<select id="imp-header"></select></label>
+          </div>
+          <fieldset class="map">
+            <legend>Which column goes into each field?</legend>
+            <div class="map-grid" id="imp-map"></div>
+            <div class="mini-label" id="bd-cols-label">Price breakdown columns <span class="muted">— values are joined as “a + b + …”</span></div>
+            <div class="bd-cols" id="imp-bd-cols" role="group" aria-labelledby="bd-cols-label"></div>
+          </fieldset>
+          <div class="mini-label">Preview <span class="muted" id="imp-preview-count"></span></div>
+          <div class="imp-preview" tabindex="0" aria-label="Preview of imported products"><table id="imp-preview"></table></div>
+          <fieldset class="imp-mode">
+            <legend class="sr-only">Existing products</legend>
+            <label class="inline-check"><input type="radio" name="imp-mode" value="replace" checked /> Replace current products</label>
+            <label class="inline-check"><input type="radio" name="imp-mode" value="append" /> Add to current products</label>
+          </fieldset>
+        </div>
+      </div>
+
+      <div class="dlg-foot">
+        <button type="button" class="ghost" id="imp-cancel">Cancel</button>
+        <button type="button" class="primary" id="imp-go" disabled>Import</button>
+      </div>
+    </div>
+  </dialog>
+
   <script src="logo.js"></script>
+  <script src="sheets.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
