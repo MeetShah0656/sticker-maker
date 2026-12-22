@@ -305,11 +305,24 @@
    * Sticker layout: a vertical stack of one-line "blocks", each given a height in units U.
    * The unit weights set the hierarchy:
    *   logos 1.7  >  name 1.3 = MRP 1.3  >  detail rows 0.9  >  breakdown 0.75
-   * U is solved so the stack fills the sticker; each line then shrinks further only to stay on one line.
+   * U is solved so the stack fills the sticker; each line then shrinks only to fit; a long name may wrap onto a second line, never a third.
    */
   const UNITS = { logos: 1.7, name: 1.3, detail: 0.9, mrp: 1.3, bd: 0.75 };
   const GAP = 0.2, BAND_PAD = 0.4, DIVIDER_GAP = 0.35;
 
+  const NAME2_U = 2.2; // height of a two-line name block, in units
+  /** Best place to break a name into two lines: the split that lets both lines print biggest. */
+  function splitTwoLines(str, maxW, maxFs) {
+    const words = str.split(' ');
+    let best = { fs: 0, lines: [str], diff: Infinity };
+    for (let i = 1; i < words.length; i++) {
+      const a = words.slice(0, i).join(' '), b = words.slice(i).join(' ');
+      const fs = Math.min(fitFs(a, maxW, maxFs, 700), fitFs(b, maxW, maxFs, 700));
+      const diff = Math.abs(textW(a, 1, 700) - textW(b, 1, 700));
+      if (fs > best.fs + 1e-6 || (Math.abs(fs - best.fs) <= 1e-6 && diff < best.diff)) best = { fs, lines: [a, b], diff };
+    }
+    return best;
+  }
   function hasText(p, k) { return state.fields[k].on && String(p[k] ?? '').trim() !== ''; }
 
   /** Inner markup of one sticker for product p, in local coords 0..w × 0..h. */
@@ -339,13 +352,13 @@
     o.push(`<rect width="${w}" height="${h}" rx="${r}" ry="${r}" fill="${t.bg}"/>`);
 
     const bandU = bandLines.reduce((a, k) => a + UNITS[k], 0) + GAP * Math.max(0, bandLines.length - 1);
-    function plan(cols) {
+    function plan(cols, nameLines = 1) {
       const blocks = [];
       if (hasLogos) blocks.push({ kind: 'logos' });
       if (hasName) blocks.push({ kind: 'name' });
       const rows = Math.ceil(details.length / cols);
       for (let i = 0; i < rows; i++) blocks.push({ kind: 'detail', row: i });
-      blocks.forEach((b) => { b.u = UNITS[b.kind]; b.after = GAP; });
+      blocks.forEach((b) => { b.u = b.kind === 'name' && nameLines === 2 ? NAME2_U : UNITS[b.kind]; b.after = GAP; });
       const hdr = blocks.filter((b) => b.kind !== 'detail');
       if (hdr.length && details.length) hdr[hdr.length - 1].after = GAP + DIVIDER_GAP;
       const topU = blocks.reduce((a, b, i) => a + b.u + (i < blocks.length - 1 ? b.after : 0), 0);
@@ -358,12 +371,24 @@
       details.forEach(([l, v]) => { dFs = Math.min(dFs, colW / (textW(`${l}: `, 1, 400) + textW(v, 1, 600))); });
       return { blocks, U, cols, colW, colGap, dFs, bandTotalU };
     }
-    let P = plan(1);
-    if (details.length >= 2) { const P2 = plan(2); if (P2.dFs > P.dFs * 1.2) P = P2; }
-    const U = P.U;
+    const pickPlan = (nameLines) => {
+      let P = plan(1, nameLines);
+      if (details.length >= 2) { const P2 = plan(2, nameLines); if (P2.dFs > P.dFs * 1.2) P = P2; }
+      return P;
+    };
 
-    const name = hasName ? String(p.name).trim() : '';
-    const nameFs = hasName ? fitFs(name, innerW, UNITS.name * U * 0.8, 700) : Infinity;
+    // A long name may wrap onto a second line (never a third) when that lets it print clearly bigger.
+    const name = hasName ? String(p.name).trim().replace(/\s+/g, ' ') : '';
+    let P = pickPlan(1);
+    let nameLines = [name];
+    let nameFs = hasName ? fitFs(name, innerW, UNITS.name * P.U * 0.8, 700) : Infinity;
+    if (hasName && name.includes(' ')) {
+      const P2 = pickPlan(2);
+      const maxFs2 = NAME2_U * P2.U * 0.4;
+      const split = splitTwoLines(name, innerW, maxFs2);
+      if (split.fs > nameFs * 1.15) { P = P2; nameLines = split.lines; nameFs = split.fs; }
+    }
+    const U = P.U;
     const dFs = Math.min(P.dFs, nameFs * 0.85);
 
     let y = P.blocks.length ? pad : 0;
@@ -384,7 +409,13 @@
         if (hasShop) place(darkBg && COMPANY.srcLight ? 'logo-company-light' : 'logo-company', COMPANY.aspect, false);
         if (hasBrand) place('logo-' + brandLogo.id, brandLogo.aspect || 1, true);
       } else if (b.kind === 'name') {
-        o.push(txt(pad, baseline(y, boxH, nameFs), nameFs, esc(name), `fill="${t.text}" font-weight="700"`));
+        if (nameLines.length === 1) {
+          o.push(txt(pad, baseline(y, boxH, nameFs), nameFs, esc(name), `fill="${t.text}" font-weight="700"`));
+        } else {
+          const lead = nameFs * 1.18;
+          const y1 = baseline(y, boxH, nameFs) - lead / 2;
+          nameLines.forEach((line, i) => o.push(txt(pad, y1 + i * lead, nameFs, esc(line), `fill="${t.text}" font-weight="700"`)));
+        }
       } else {
         for (let c = 0; c < P.cols; c++) {
           const d = details[b.row * P.cols + c];
