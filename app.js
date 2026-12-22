@@ -6,14 +6,16 @@
   const FONT = "'Segoe UI', 'Helvetica Neue', Arial, sans-serif";
   const CAP = 0.7;            // cap height as a fraction of font size (for optical vertical centring)
   const A4 = { w: 210, h: 297 };
-  const STORE_KEY = 'sticker-maker-v1';
+  const STORE_KEY = 'yash-sticker-maker-v1';
   const MAX_PAGES = 50;
-  const LOGO_KEYS = ['shop', 'brand'];
+  const LOGO_KEYS = ['brand']; // user-uploaded logos
+  // Yash Marble & Sanitary logo: fixed, top-left on every sticker (from logo.js)
+  const COMPANY = window.COMPANY_LOGO || null;
+  let companyPalette = [];
   const DETAIL_FIELDS = [['code', 'Code'], ['size', 'Size'], ['surface', 'Surface'], ['color', 'Color']];
 
   const DEFAULTS = {
     fields: {
-      shop:      { on: true,  value: null, aspect: 1, palette: [] },
       name:      { on: true,  value: 'Statuario Marble' },
       brand:     { on: true,  value: null, aspect: 1, palette: [] },
       mrp:       { on: true,  value: '1250' },
@@ -32,8 +34,8 @@
     border: true,
     cutLines: false,
     allowRotate: true,
-    theme: { bg: '#ffffff', text: '#1d1d1f', accent: '#4f46e5' },
-    paletteSource: 'shop',
+    theme: { bg: '#ffffff', text: '#111111', accent: '#c2272d' },
+    paletteSource: 'company',
   };
 
   // ---------------------------------------------------------------- utils
@@ -49,13 +51,6 @@
     try {
       const saved = JSON.parse(localStorage.getItem(STORE_KEY));
       if (!saved) return clone(DEFAULTS);
-      // v1 → v2: the single uploaded logo was the shop's logo
-      if (saved.fields && !saved.fields.shop) {
-        const old = saved.fields.brand || {};
-        saved.fields.shop = { on: true, value: old.value || null, aspect: old.aspect || 1, palette: saved.palette || [] };
-        saved.fields.brand = clone(DEFAULTS.fields.brand);
-        delete saved.palette;
-      }
       const s = Object.assign(clone(DEFAULTS), saved);
       s.fields = clone(DEFAULTS.fields);
       for (const k of Object.keys(s.fields)) Object.assign(s.fields[k], (saved.fields || {})[k] || {});
@@ -208,7 +203,7 @@
     const t = state.theme, F = state.fields;
     const pad = Math.max(Math.min(w, h) * 0.075, r * 0.45);
     const innerW = w - 2 * pad;
-    const hasShop = isOn('shop'), hasBrand = isOn('brand'), hasName = isOn('name'), hasMrp = isOn('mrp');
+    const hasShop = !!COMPANY, hasBrand = isOn('brand'), hasName = isOn('name'), hasMrp = isOn('mrp');
     const bd = breakdownValues();
     const details = DETAIL_FIELDS.filter(([k]) => isOn(k)).map(([k, label]) => [label, String(F[k].value).trim()]);
     const hasLogos = hasShop || hasBrand;
@@ -270,16 +265,18 @@
       if (b.kind === 'logos') {
         const both = hasShop && hasBrand;
         const maxW = both ? innerW * 0.46 : innerW * 0.6;
-        const place = (key, alignRight) => {
-          const aspect = F[key].aspect || 1;
+        const place = (src, aspect, alignRight) => {
+          aspect = aspect || 1;
           let lw = Math.min(boxH * aspect, maxW), lh = lw / aspect;
           if (lh > boxH) { lh = boxH; lw = lh * aspect; }
           const lx = alignRight ? w - pad - lw : pad;
           const ly = y + (boxH - lh) / 2;
-          o.push(`<image href="${F[key].value}" xlink:href="${F[key].value}" x="${r2(lx)}" y="${r2(ly)}" width="${r2(lw)}" height="${r2(lh)}" preserveAspectRatio="xMidYMid meet"/>`);
+          o.push(`<image href="${src}" xlink:href="${src}" x="${r2(lx)}" y="${r2(ly)}" width="${r2(lw)}" height="${r2(lh)}" preserveAspectRatio="xMidYMid meet"/>`);
         };
-        if (hasShop) place('shop', false);
-        if (hasBrand) place('brand', true);
+        // the logo's black lettering vanishes on dark backgrounds: switch to the white-lettered version
+        const darkBg = contrast(t.bg, '#000000') < 4.5;
+        if (hasShop) place(darkBg && COMPANY.srcLight ? COMPANY.srcLight : COMPANY.src, COMPANY.aspect, false);
+        if (hasBrand) place(F.brand.value, F.brand.aspect, true);
       } else if (b.kind === 'name') {
         o.push(txt(pad, baseline(y, boxH, nameFs), nameFs, esc(name), `fill="${t.text}" font-weight="700"`));
       } else if (b.kind === 'detail') {
@@ -511,16 +508,11 @@
 
   // ---------------------------------------------------------------- colours UI
   let applyTarget = 'bg';
-  const activePalette = () => {
-    const F = state.fields;
-    const src = state.paletteSource;
-    if (F[src] && F[src].value && F[src].palette.length) return F[src].palette;
-    const other = LOGO_KEYS.find((k) => F[k].value && F[k].palette.length);
-    return other ? F[other].palette : [];
-  };
+  const paletteFor = (src) => (src === 'company' ? companyPalette
+    : (state.fields[src] && state.fields[src].value ? state.fields[src].palette : []));
+  const activePalette = () => paletteFor(state.paletteSource);
   function renderPaletteUI() {
-    const F = state.fields;
-    const avail = LOGO_KEYS.filter((k) => F[k].value && F[k].palette.length);
+    const avail = ['company', ...LOGO_KEYS].filter((k) => paletteFor(k).length);
     if (avail.length && !avail.includes(state.paletteSource)) state.paletteSource = avail[0];
     $('#palette-source-wrap').classList.toggle('hidden', avail.length < 2);
     $$('#palette-source button').forEach((b) => b.classList.toggle('on', b.dataset.src === state.paletteSource));
@@ -529,7 +521,7 @@
     $('#logo-colors-wrap').classList.toggle('hidden', !pal.length);
     $('#palette-hint').textContent = pal.length
       ? 'Themes below are generated from your logo colours. Pick one, or fine-tune with the custom pickers.'
-      : 'Upload a shop or brand logo to get colour suggestions taken from it.';
+      : 'Colour suggestions will appear here.';
     $('#logo-colors').innerHTML = pal.map((p) =>
       `<button type="button" class="swatch" style="background:${p.hex}" data-hex="${p.hex}" title="${p.hex} · ${(p.share * 100).toFixed(0)}% of logo"><small>${p.hex}</small></button>`).join('');
 
@@ -809,4 +801,9 @@
   syncForm();
   renderPaletteUI();
   render();
+  if (COMPANY) {
+    const img = new Image();
+    img.onload = () => { companyPalette = extractPalette(img); renderPaletteUI(); };
+    img.src = COMPANY.src;
+  }
 })();

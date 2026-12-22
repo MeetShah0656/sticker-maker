@@ -3,15 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sticker Maker — A4 Label Studio</title>
+  <title>Yash Marble Sticker Maker</title>
+  <link rel="icon" type="image/png" href="assets/yash-logo.png" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand-mark">
-      <span class="logo-dot"></span>
-      <h1>Sticker Maker</h1>
-      <span class="sub">Rounded-rectangle product labels, packed on A4</span>
+      <img class="app-logo" src="assets/yash-logo.png" alt="Yash Marble &amp; Sanitary" />
+      <h1>Yash Marble Sticker Maker</h1>
+      <span class="sub">Product stickers, packed on A4</span>
     </div>
     <div class="actions">
       <button id="btn-reset" class="ghost" title="Reset everything to defaults">Reset</button>
@@ -28,22 +29,6 @@
         <div class="card-head">
           <h2>Sticker details</h2>
           <p class="hint">Tick a field to unlock it and print it on the sticker.</p>
-        </div>
-
-        <div class="field" data-field="shop">
-          <input type="checkbox" class="enable" id="en-shop" aria-label="Enable Shop logo" />
-          <div class="field-body">
-            <label for="f-shop">Shop logo <span class="muted">· top left on every sticker</span></label>
-            <div class="logo-input">
-              <div class="logo-thumb" id="shop-thumb"><span>No logo</span></div>
-              <div class="logo-btns">
-                <label class="file-btn" for="f-shop">Upload logo</label>
-                <input type="file" id="f-shop" accept="image/*" hidden />
-                <button type="button" class="link" id="shop-remove">Remove</button>
-              </div>
-            </div>
-          </div>
-          <span class="lock" aria-hidden="true"></span>
         </div>
 
         <div class="field" data-field="name">
@@ -170,13 +155,13 @@
       <section class="card">
         <div class="card-head">
           <h2>Sticker colors</h2>
-          <p class="hint" id="palette-hint">Upload a brand logo to get colour suggestions taken from it.</p>
+          <p class="hint" id="palette-hint"></p>
         </div>
 
         <div id="palette-source-wrap" class="hidden">
           <div class="mini-label">Take colours from</div>
           <div class="seg" id="palette-source" role="radiogroup">
-            <button type="button" data-src="shop">Shop logo</button>
+            <button type="button" data-src="company">Yash logo</button>
             <button type="button" data-src="brand">Brand logo</button>
           </div>
         </div>
@@ -251,6 +236,7 @@
     </section>
   </main>
 
+  <script src="logo.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

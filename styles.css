@@ -1,11 +1,12 @@
 :root {
   --bg: #f3f4f7;
   --panel: #ffffff;
-  --ink: #1c1d22;
+  --ink: #141414;
   --muted: #6b6f7b;
   --line: #e3e5ea;
-  --brand: #4f46e5;
-  --brand-soft: #eef0ff;
+  --brand: #c2272d;
+  --brand-dark: #9e1f24;
+  --brand-soft: #fcefef;
   --radius: 12px;
   font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
   color: var(--ink);
@@ -19,23 +20,20 @@ button, input, select { font: inherit; color: inherit; }
 
 /* ---------- Top bar ---------- */
 .topbar {
-  position: sticky; top: 0; z-index: 10;
+  position: sticky; top: 0; z-index: 10; border-top: 4px solid var(--brand);
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line);
 }
-.brand-mark { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.brand-mark { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.app-logo { height: 34px; width: auto; display: block; }
 .brand-mark h1 { font-size: 18px; margin: 0; }
 .brand-mark .sub { color: var(--muted); font-size: 13px; }
-.logo-dot {
-  width: 14px; height: 10px; border-radius: 3px; align-self: center;
-  background: linear-gradient(135deg, #4f46e5, #ec4899);
-}
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 button.primary, button.ghost {
   border-radius: 8px; padding: 8px 14px; cursor: pointer; font-size: 14px; border: 1px solid transparent;
 }
 button.primary { background: var(--brand); color: #fff; }
-button.primary:hover { background: #4338ca; }
+button.primary:hover { background: var(--brand-dark); }
 button.ghost { background: transparent; border-color: var(--line); }
 button.ghost:hover { background: #f6f7f9; }
 
@@ -51,7 +49,7 @@ button.ghost:hover { background: #f6f7f9; }
 @media (max-width: 899px) { .layout { grid-template-columns: 1fr; } }
 
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
-.card-head h2 { font-size: 15px; margin: 0 0 2px; }
+.card-head h2 { font-size: 15px; margin: 0 0 2px; padding-left: 9px; border-left: 3px solid var(--brand); }
 .hint { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); }
 .mini-label { font-size: 12px; font-weight: 600; color: var(--muted); margin: 12px 0 6px; text-transform: uppercase; letter-spacing: .04em; }
 .mini-label .muted { text-transform: none; letter-spacing: 0; }
@@ -62,7 +60,7 @@ button.ghost:hover { background: #f6f7f9; }
   padding: 10px; border-radius: 10px; border: 1px solid transparent; transition: background .15s, border-color .15s;
 }
 .field + .field { margin-top: 4px; }
-.field:not(.locked) { background: #fafbff; border-color: #e8eaff; }
+.field:not(.locked) { background: #fffafa; border-color: #f4dcdd; }
 .field .enable { width: 18px; height: 18px; margin-top: 3px; accent-color: var(--brand); cursor: pointer; }
 .field label { font-size: 13px; font-weight: 600; display: block; margin-bottom: 4px; }
 .field input[type=text], .field input[type=number], .field select {
@@ -110,7 +108,7 @@ button.link { background: none; border: none; color: var(--muted); padding: 0; c
 .bd-item .rm:hover { color: #b42318; border-color: #f5c2c0; }
 .bd-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .small-btn {
-  border: 1px dashed #b9bdf5; background: var(--brand-soft); color: var(--brand); border-radius: 8px;
+  border: 1px dashed #e8a9ab; background: var(--brand-soft); color: var(--brand); border-radius: 8px;
   padding: 5px 12px; font-size: 13px; font-weight: 600; cursor: pointer;
 }
 .bd-sum { font-size: 12px; color: var(--muted); }
@@ -176,7 +174,7 @@ button.ghost.small { padding: 5px 12px; font-size: 13px; margin-top: 8px; }
 .stat .s { font-size: 12px; color: var(--muted); }
 .stat.warn { border-color: #f5c2c0; background: #fff6f5; }
 .meter { height: 6px; background: #eceef3; border-radius: 99px; overflow: hidden; margin-top: 6px; }
-.meter i { display: block; height: 100%; background: linear-gradient(90deg, #22c55e, #16a34a); }
+.meter i { display: block; height: 100%; background: var(--brand); }
 
 .closeup { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 16px 16px; }
 #single { display: flex; justify-content: center; padding: 8px; background: repeating-conic-gradient(#f4f5f8 0 25%, #fff 0 50%) 0 0 / 16px 16px; border-radius: 8px; }
